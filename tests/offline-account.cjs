@@ -5,13 +5,20 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  try{
   const ctx=await browser.newContext({viewport:{width:390,height:844}});
   const user={id:'4ffbb42a-a85e-4ace-94d0-78dba234deab',app_metadata:{sicorp_admin:true}};
-  let remote={},revision=0,commits=0,pycca={},pyccaRevision=0;
+  let remote={},revision=0,commits=0,pycca={},pyccaRevision=0,events={deprati:[],pycca:[]};
   const accepted=()=>({access_token:'mock-access',refresh_token:'mock-refresh',expires_in:3600,user});
   await ctx.route('https://jooxurfzxumbyjdcmzjs.supabase.co/**',async route=>{
    const req=route.request(),url=new URL(req.url()),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET, POST, OPTIONS','content-type':'application/json'};
    const send=(data,status=200)=>route.fulfill({status,headers,body:JSON.stringify(data)});
    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
    if(url.pathname==='/auth/v1/token'){if(url.searchParams.get('grant_type')==='password'&&req.postDataJSON().password!=='0123456789')return send({error:'invalid'},400);return send(accepted());}
+   if(url.pathname==='/rest/v1/sicorp_registration_events')return send(events[url.searchParams.get('store').slice(3)]);
+   if(url.pathname==='/rest/v1/rpc/sicorp_sync_with_events'){
+    const p=req.postDataJSON(),isPycca=p.p_store==='pycca',rev=isPycca?pyccaRevision:revision;
+    if(p.p_expected!==rev)return send({applied:false,revision:rev,records:isPycca?pycca:remote});
+    if(isPycca){pycca=p.p_records;pyccaRevision++;}else{remote=p.p_records;revision++;commits++;}
+    events[p.p_store].push(...p.p_events.filter(x=>!events[p.p_store].some(y=>y.id===x.id)));return send({applied:true,revision:rev+1});
+   }
    if(url.pathname==='/rest/v1/sicorp_pycca_history')return send(pyccaRevision?[{revision:pyccaRevision,records:pycca}]:[]);
    if(url.pathname==='/rest/v1/rpc/sicorp_pycca_sync_commit'){const p=req.postDataJSON();if(p.p_expected!==pyccaRevision)return send({applied:false,revision:pyccaRevision,records:pycca});pycca=p.p_records;pyccaRevision++;return send({applied:true,revision:pyccaRevision});}
    if(url.pathname==='/rest/v1/sicorp_history')return send(revision?[{revision,records:remote}]:[]);
@@ -94,6 +101,9 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  await restored.evaluate(({id,day})=>{records[day]=[{id,v:0,q:3}];if(!persist())throw Error('PYCCA save failed');render();},selected);
  await f.getByText('☁ Sincronizado',{exact:true}).waitFor();
  assert.equal(pycca[selected.day][0].q,3);assert.equal(remote[selected.day][0].q,2);
+  await restored.evaluate(({id,day})=>{records[day][0].q++;if(!persist({kind:'registration',units:1}))throw Error('Event save failed');render();},selected);
+  await f.getByText('☁ Sincronizado',{exact:true}).waitFor();
+  assert.equal(events.pycca.length,1);assert.equal(events.pycca[0].units,1);assert.equal(events.deprati.length,0);assert.equal(pycca[selected.day][0].q,4);
  assert.ok((await restored.evaluate(()=>report([{id:'37',v:0,q:1}],'compact'))).includes('STYLO'));
  await f.locator('#sicorp-store-nav').click();await f.locator('#sicorp-store-selector [data-store="deprati"]').click();
  await f.getByText('☁ Sincronizado',{exact:true}).waitFor();assert.equal(await restored.evaluate(day=>records[day][0].q,selected.day),2);

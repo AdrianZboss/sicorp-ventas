@@ -360,7 +360,7 @@
    else next.push({id:product.id,v:i,q:n});
   }
   records[day]=next;
-  if(!persist()){if(had)records[day]=before;else delete records[day];saving=false;refresh();return;}
+  if(!persist({kind:'registration',units})){if(had)records[day]=before;else delete records[day];saving=false;refresh();return;}
   pending=pending.map(()=>0);modal.close();render();notify(units+' unidad'+(units===1?' registrada':'es registradas'));saving=false;
  };
  window.sicorpCaptureDraft=()=>modal.open&&!saving&&product&&sum()>0?{id:String(product.id),day:openedDay,quantities:pending.slice()}:null;

@@ -49,6 +49,13 @@ let store='deprati',stores={deprati:fresh(),pycca:fresh()},switching=false,reque
 function capture(){stores[store]={records:canonical(records),meta:clone(meta)};}
 function resetStores(){store='deprati';stores={deprati:fresh(),pycca:fresh()};switching=false;requestedStore=null;}
 function loadStore(id){store=id;records=clone(stores[id].records);meta=clone(stores[id].meta);meta.owner=owner;last=clone(records);}
+function eventList(v){
+ if(v==null)return [];
+ if(!Array.isArray(v))throw Error('Registro de horas inválido');
+ const seen=new Set();
+ return v.map(x=>{if(!x||typeof x.id!=='string'||!/^[0-9a-f-]{36}$/.test(x.id)||seen.has(x.id)||!/^\d{4}-\d{2}-\d{2}$/.test(x.sale_date)||!Number.isFinite(Date.parse(x.registered_at))||!Number.isSafeInteger(x.units)||x.units<1)throw Error('Registro de horas inválido');seen.add(x.id);return {id:x.id,sale_date:x.sale_date,registered_at:new Date(x.registered_at).toISOString(),units:x.units};});
+}
+function mergeEvents(...groups){return [...new Map(groups.flat().map(x=>[x.id,x])).values()].sort((a,b)=>b.registered_at.localeCompare(a.registered_at)).slice(0,250);}
 function readStore(v){return v?{records:canonical(v.records||{}),meta:validMeta(v.meta||{})}:fresh();}
 const vaultName='sicorp.account.v3', encoder=new TextEncoder(),decoder=new TextDecoder();
 const b64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);};
@@ -59,15 +66,15 @@ function readNative(id='deprati'){
  const r=canonical(JSON.parse((id==='pycca'?Native.cloudPyccaRead():Native.read())||'{}'));
  const v={base:null,pending:null,owner:m.owner||null};
  if(m.base){if(!Number.isSafeInteger(m.base.revision))throw Error('Revisión local inválida');v.base={revision:m.base.revision,records:canonical(m.base.records)};}
- if(m.pending)v.pending={...m.pending,records:canonical(m.pending.records)};
- return {records:r,meta:v};
+ if(m.pending)v.pending={...m.pending,records:canonical(m.pending.records),events:eventList(m.pending.events)};
+ v.events=eventList(m.events);v.eventLog=eventList(m.eventLog);return {records:r,meta:v};
 }
 function validMeta(m){
  if(!m||typeof m!=='object')throw Error('Metadatos inválidos');
  const out={base:null,pending:null,owner:m.owner||null};
  if(m.base){if(!Number.isSafeInteger(m.base.revision)||m.base.revision<0)throw Error('Revisión inválida');out.base={revision:m.base.revision,records:canonical(m.base.records)};}
- if(m.pending){if(typeof m.pending.id!=='string'||!Number.isSafeInteger(m.pending.expected))throw Error('Operación inválida');out.pending={...m.pending,records:canonical(m.pending.records)};}
- return out;
+ if(m.pending){if(typeof m.pending.id!=='string'||!Number.isSafeInteger(m.pending.expected))throw Error('Operación inválida');out.pending={...m.pending,records:canonical(m.pending.records),events:eventList(m.pending.events)};}
+ out.events=eventList(m.events);out.eventLog=eventList(m.eventLog);return out;
 }
 function getVault(){if(native){const raw=Native.cloudVaultRead();return {raw:raw||null,store:'native'};}
  const temporary=sessionStorage.getItem(vaultName);if(temporary)return {raw:temporary,store:'session'};
@@ -183,8 +190,8 @@ function save(){
  }catch(e){return false;}
 }
 function rollbackLocal(){records=clone(last);render();}
-function dirty(){return !!meta.pending||!meta.base||!equal(records,meta.base.records);}
-function pendingStores(){return Object.keys(names).some(id=>{const s=id===store?{records,meta}:stores[id];return !!s.meta.pending||(s.meta.base?!equal(s.records,s.meta.base.records):!empty(s.records));});}
+function dirty(){return !!meta.pending||!!meta.events?.length||!meta.base||!equal(records,meta.base.records);}
+function pendingStores(){return Object.keys(names).some(id=>{const s=id===store?{records,meta}:stores[id];return !!s.meta.pending||!!s.meta.events?.length||(s.meta.base?!equal(s.records,s.meta.base.records):!empty(s.records));});}
 function showLogin(){if(storeDialog.open)storeDialog.close();
  if(!login.open){pass.inputMode='numeric';keyboard.textContent='ABC';keyboard.setAttribute('aria-label','Cambiar a teclado completo');pass.value='';login.showModal();}else pass.value='';
 }
@@ -325,20 +332,20 @@ async function sync(){
    const remote=await pull();if(e!==epoch||!session)return;
    if(!meta.base||remote.revision!==meta.base.revision){if(!adopt(remote))return;}
   }
-  if(!meta.pending&&equal(records,meta.base.records)){await flushVault();if(e===epoch)status('☁ Sincronizado');return;}
+  if(!meta.pending&&!meta.events?.length&&equal(records,meta.base.records)){await fetchHours(store,meta,e);await flushVault();if(e===epoch)status('☁ Sincronizado');return;}
   if(!meta.pending){
-   meta.pending={id:uuid(),expected:meta.base.revision,records:canonical(records)};
+   meta.pending={id:uuid(),expected:meta.base.revision,records:canonical(records),events:(meta.events||[]).slice(0,100)};
    if(!save()){meta.pending=null;throw Error('No se pudo conservar la operación');}
   }
   await flushVault();if(e!==epoch||!unlocked)return;
   const p=clone(meta.pending);
-  const response=await request(store==='pycca'?'/rest/v1/rpc/sicorp_pycca_sync_commit':'/rest/v1/rpc/sicorp_sync_commit','POST',{p_expected:p.expected,p_records:p.records,p_request:p.id});
+  const response=await commitStore(store,p);
   if(e!==epoch||!session)return;
   if(response.applied===true){
-   meta.base={revision:Number(response.revision),records:p.records};meta.pending=null;
-   if(!save()){meta.pending=p;throw Error('Confirmación local pendiente');}
+   const before=clone(meta);meta.base={revision:Number(response.revision),records:p.records};meta.pending=null;removeSent(meta,p);
+   if(!save()){meta=before;throw Error('Confirmación local pendiente');}
    await flushVault();if(e!==epoch)return;
-   status(equal(records,p.records)?'☁ Sincronizado':'Cambios pendientes');
+   await fetchHours(store,meta,e);if(e===epoch)status(equal(records,p.records)&&!meta.events?.length?'☁ Sincronizado':'Cambios pendientes');
   }else if(response.applied===false){
    meta.pending=null;
    if(!adopt({revision:Number(response.revision),records:canonical(response.records)})){save();return;}
@@ -381,9 +388,10 @@ upload.onclick=async()=>{
 refreshFiles.onclick=listFiles;
 window.sicorpEvidenceResult=(ok,message)=>{if(session){evidenceStatus(message);if(ok)listFiles();}};
 
-persist=function(){
+persist=function(event){
  if(!unlocked||locking||switching||(idleDeadline&&idleNow()>=idleDeadline)){checkIdle();rollbackLocal();notify('Inicia sesión para guardar.');return false;}
- if(!save()){rollbackLocal();notify('No se pudo guardar el historial.');return false;}
+ const previous=clone(meta);if(event&&event.kind==='registration'){const item={id:uuid(),sale_date:day,registered_at:new Date().toISOString(),units:event.units};meta.events=[...(meta.events||[]),item];meta.eventLog=mergeEvents(meta.eventLog||[],[item]);}
+ if(!save()){meta=previous;rollbackLocal();notify('No se pudo guardar el historial.');return false;}
  if(native){status('Guardado localmente · sincronización pendiente');setTimeout(sync,0);}
  else {status('Guardando copia local cifrada…');flushVault().then(()=>{if(unlocked){status('Copia local guardada · sincronización pendiente');sync();}}).catch(()=>notify('No se confirmó el guardado local. No cierres esta pestaña.'));}
  return true;
@@ -425,6 +433,16 @@ syncButton.onclick=async()=>{if(locking)return;if(!unlocked){showLogin();return;
 logoutButton.onclick=()=>endSession(false);
 setInterval(()=>{if(unlocked&&!conflict)sync();},12000);window.addEventListener('online',()=>{if(unlocked)sync();});window.addEventListener('offline',()=>{if(unlocked)status('Sin conexión · guardado local activo');});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&unlocked&&!locking)sync();});
 
+
+ const hoursPath=id=>'/rest/v1/sicorp_registration_events?select=id,registered_at,sale_date,units&store=eq.'+id+'&order=registered_at.desc&limit=250';
+ async function commitStore(id,p){const args={p_expected:p.expected,p_records:p.records,p_request:p.id};return p.events?.length?request('/rest/v1/rpc/sicorp_sync_with_events','POST',{...args,p_store:id,p_events:p.events}):request(id==='pycca'?'/rest/v1/rpc/sicorp_pycca_sync_commit':'/rest/v1/rpc/sicorp_sync_commit','POST',args);}
+ function removeSent(m,p){const ids=new Set((p.events||[]).map(x=>x.id));m.events=(m.events||[]).filter(x=>!ids.has(x.id));}
+ async function fetchHours(id,m,e){
+   try{const rows=eventList(await request(hoursPath(id)));if(e!==epoch||!unlocked||m!==meta||id!==store)return;const next=mergeEvents(rows,m.events||[]);
+     if(JSON.stringify(next)!==JSON.stringify(m.eventLog||[])){const old=m.eventLog;m.eventLog=next;if(!save())m.eventLog=old;paintAnalytics();}
+   }catch{/* Aggregate sales remain available if the optional time feed fails. */}
+ }
+
 const storeDialog=element('dialog'),storeCards=element('div'),storeMessage=element('p');
 storeDialog.id='sicorp-store-selector';storeMessage.className='muted';storeDialog.append(element('h2','Seleccionar tienda'),element('p','Elige la tienda que vas a gestionar.'),storeCards,storeMessage);document.body.append(storeDialog);
 storeDialog.addEventListener('cancel',e=>e.preventDefault());
@@ -444,7 +462,13 @@ function relabel(root){if(store!=='pycca'||!root)return;const w=document.createT
 function paintAnalytics(){
  const s=statsFor(records);analytics.replaceChildren(element('h2','Rendimiento mensual'));const grid=element('div');grid.className='store-grid';
  for(const [v,l] of [[s.today,'Unidades hoy'],[s.month,'Unidades este mes'],[s.days,'Días con ventas'],[s.days?(s.month/s.days).toFixed(1):'0','Unidades por día activo']]){const item=element('div');item.className='store-metric';item.append(element('strong',String(v)),element('small',l));grid.append(item);}
- const foot=element('p','Las ventas anteriores solo tienen fecha; no se conocen sus horas.');foot.className='muted';analytics.append(grid,element('p',s.top?'Más vendido: '+stylo(s.top):'Sin ventas este mes.'),foot);
+ analytics.append(grid,element('p',s.top?'Más vendido: '+stylo(s.top):'Sin ventas este mes.'));
+ const log=meta.eventLog||[],fmt=new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil',dateStyle:'short',timeStyle:'short'}),hourFmt=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Guayaquil',hour:'2-digit',hourCycle:'h23'});
+ analytics.append(element('h3','Horas de registro'));
+ if(log.length){const counts=new Map();for(const x of log){const h=hourFmt.format(new Date(x.registered_at));counts.set(h,(counts.get(h)||0)+1);}const top=[...counts].sort((a,b)=>b[1]-a[1])[0];analytics.append(element('p','Hora con más registros: '+top[0]+':00 ('+top[1]+' registros recientes)'));
+   for(const x of log.slice(0,8)){const line=element('p',fmt.format(new Date(x.registered_at))+' · '+x.units+' unidad'+(x.units===1?'':'es')+' · venta '+fmtDay(x.sale_date));line.className='muted';analytics.append(line);}
+ }else analytics.append(element('p','Aún no hay ventas con hora registrada.'));
+ const foot=element('p','Hora de registro en Ecuador, no necesariamente hora efectiva de venta. Hasta 250 registros recientes; no incluye horas de ventas antiguas ni convierte correcciones en nuevas ventas.');foot.className='muted';analytics.append(foot);
 }
 function paintStores(){
  if(!unlocked||!storeDialog.open)return;
