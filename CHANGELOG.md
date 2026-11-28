@@ -2,6 +2,12 @@
 
 Registro técnico externo a la aplicación. Las versiones publicadas se verifican en [GitHub Releases](https://github.com/AdrianZboss/sicorp-ventas/releases). No se incluyen datos de ventas, credenciales ni información personal.
 
+## 2.4.1 — 2026-11-28
+
+- Aclara el error de contraseña local sin conexión y comprueba el bloqueo por inactividad antes de consultar como invitado.
+- Añade pruebas automatizadas de acceso comercial por contraseña, consulta de invitado sin alterar la bóveda y panel administrativo.
+- Código Android: 34.
+
 ## 2.4.0 — 2026-11-28
 
 - Inicio de sesión comercial con una sola contraseña: intenta autenticación personal y, si la clave no corresponde, la cuenta invitada.

@@ -6,12 +6,20 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   const ctx=await browser.newContext({viewport:{width:390,height:844}});
   const user={id:'4ffbb42a-a85e-4ace-94d0-78dba234deab',app_metadata:{sicorp_commercial:true,sicorp_workspace:'bffbb42a-a85e-4ace-94d0-78dba234deab'}};
   let remote={},revision=0,commits=0,pycca={},pyccaRevision=0,events={deprati:[],pycca:[]};
-  const accepted=()=>({access_token:'mock-access',refresh_token:'mock-refresh',expires_in:3600,user});
+  const guest={id:user.app_metadata.sicorp_workspace,app_metadata:{sicorp_admin:true}},control={id:'cffbb42a-a85e-4ace-94d0-78dba234deab',app_metadata:{sicorp_control:true}};
+  const accepted=(u=user)=>({access_token:'mock-access',refresh_token:'mock-refresh',expires_in:3600,user:u});
   await ctx.route('https://jooxurfzxumbyjdcmzjs.supabase.co/**',async route=>{
    const req=route.request(),url=new URL(req.url()),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET, POST, OPTIONS','content-type':'application/json'};
    const send=(data,status=200)=>route.fulfill({status,headers,body:JSON.stringify(data)});
    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
-   if(url.pathname==='/auth/v1/token'){if(url.searchParams.get('grant_type')==='password'&&req.postDataJSON().password!=='0123456789')return send({error:'invalid'},400);return send(accepted());}
+   if(url.pathname==='/auth/v1/token'){
+    if(url.searchParams.get('grant_type')!=='password')return send(accepted());
+    const {email,password}=req.postDataJSON();
+    if(email==='personal@sicorp-ventas.example.com'&&password==='0123456789')return send(accepted());
+    if(email==='admin@sicorp-ventas.example.com'&&password==='guest-test-password')return send(accepted(guest));
+    if(email==='control@sicorp-ventas.example.com'&&password==='control-test-password')return send(accepted(control));
+    return send({error:'invalid'},400);
+   }
    if(url.pathname==='/rest/v1/sicorp_registration_events')return send(events[url.searchParams.get('store').slice(3)]);
    if(url.pathname==='/rest/v1/rpc/sicorp_sync_with_events'){
     const p=req.postDataJSON(),isPycca=p.p_store==='pycca',rev=isPycca?pyccaRevision:revision;
@@ -160,6 +168,23 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   await f.getByRole('button',{name:'Bloquear sesión'}).click();
   await login.waitFor({state:'visible'});
   assert.equal(await restored.evaluate(()=>Object.keys(records).length),0);
+  const saved=await restored.evaluate(()=>localStorage.getItem('sicorp.account.v3'));
+  await key.fill('guest-test-password');await login.getByRole('button',{name:'Iniciar sesión'}).click();
+  await login.waitFor({state:'hidden'});await f.getByText('Cuenta invitada · solo lectura · actualizado',{exact:true}).waitFor();
+  await f.locator('#sicorp-store-selector [data-store="deprati"]').click();
+  assert.equal(await restored.evaluate(()=>document.documentElement.classList.contains('sicorp-readonly')),true);
+  const count=commits;
+  assert.equal(await restored.evaluate(()=>persist({kind:'registration',units:1})),false);
+  assert.equal(commits,count);
+  await f.getByRole('button',{name:'Bloquear sesión'}).click();await login.waitFor({state:'visible'});
+  assert.equal(await restored.evaluate(()=>localStorage.getItem('sicorp.account.v3')),saved);
+  await f.locator('#sicorp-admin-entry').click();
+  await f.locator('#sicorp-admin-key').fill('control-test-password');
+  await f.locator('#sicorp-admin-dialog').getByRole('button',{name:'Acceder al panel'}).click();
+  await f.getByText('Acceso administrativo verificado · solo lectura',{exact:true}).waitFor();
+  assert.equal(await f.locator('#sicorp-admin-dialog').getByRole('heading',{name:'Permisos y seguridad'}).count(),1);
+  assert.equal(await f.locator('#sicorp-admin-dialog').getByRole('heading',{name:/detalle comercial/}).count(),2);
+  await f.locator('#sicorp-admin-dialog').getByRole('button',{name:'Volver'}).click();
   assert.deepEqual(errors,[]);
   await ctx.close();
  }finally{await browser.close();}

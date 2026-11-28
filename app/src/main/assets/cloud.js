@@ -365,8 +365,8 @@ function adopt(remote){
 }
 async function sync(){
  if(!unlocked||locking||busy||conflict||switching)return;
- if(readOnly){await syncGuest();return;}
  if(idleDeadline&&idleNow()>=idleDeadline){checkIdle();return;}
+ if(readOnly){await syncGuest();return;}
  if(!native&&navigator.onLine===false){status('Sin conexión · ventas guardadas localmente');return;}
  busy=true;const e=epoch;status('Sincronizando…');
  try{
@@ -449,7 +449,7 @@ form.onsubmit=async ev=>{
   existing=getVault();mode=native?'native':(trust.checked?'local':'session');
  if(existing.raw){try{opened=await unseal(secret,existing.raw);}catch{}}
  try{if(!native&&navigator.onLine===false)throw Error('Sin conexión');online=await commercialLogin(secret);}
- catch(e){if(!opened||e.code&&e.code<500)throw e;online=null;}
+ catch(e){if(!opened){if(existing.raw&&!e.code)throw Error('Clave incorrecta para la copia local, o sin conexión. No se ha sobrescrito ningún dato.');throw e;}if(e.code&&e.code<500)throw e;online=null;}
  if(!online&&!opened)throw Error('El primer inicio de sesión requiere internet.');
  if(online&&online.user?.app_metadata?.sicorp_commercial!==true){
   acceptSession(online);if(!readOnly)throw Error('Cuenta no autorizada');
