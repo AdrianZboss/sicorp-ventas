@@ -396,8 +396,8 @@
  const originalReport=report;
  report=function(rows,mode=reportMode){
   const items=rows.map(x=>({x,p:get(x),v:vget(x)}));
-  if(items.some(r=>!r.p||!r.v))return originalReport(rows,mode);
-  const lines=['*DE PRATI ROTONDA*'];
+  if(items.some(r=>!r.p||!r.v))return originalReport(rows,mode).replace(/^\*DE\s*PRATI\s*[–-]?\s*ROTONDA\*/i,'*DEPRATI ROTONDA*');
+  const lines=['*DEPRATI ROTONDA*'];
   if(mode==='detailed'){
    const date=/^\d{4}-\d{2}-\d{2}$/.test(day)?day.split('-').reverse().join('/'):fmtDay(day);
    lines.push('Ventas | '+date);
@@ -420,6 +420,7 @@
   return lines.join('\n');
  };
  reportMode='compact';
+ const storeHeading=document.querySelector('header h1');if(storeHeading)storeHeading.textContent='DEPRATI ROTONDA';
  const detailed=document.querySelector('[data-reportmode="detailed"]');
  if(detailed)detailed.textContent='Largo';
  renderReport(list());

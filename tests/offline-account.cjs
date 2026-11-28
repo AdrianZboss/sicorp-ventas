@@ -32,6 +32,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   await f.getByText('☁ Sincronizado',{exact:true}).waitFor();
   const inner=page.frames().find(x=>x.url().includes('/app/src/main/assets/index.html'));
   assert.ok(inner);
+  assert.equal(await f.locator('header h1').textContent(),'DEPRATI ROTONDA');
   // Removed reference remains resolvable for old records but cannot be registered.
   await inner.evaluate(()=>{const p=catalog.find(x=>String(x.id)==='35');if(!p)throw Error('Historical product missing');open(p);});
   assert.equal(await f.locator('#modal').isVisible(),false);
@@ -52,8 +53,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
    day=oldDay;page('catalog');render();
    return {compact,long,empty,mixed,preview,copied,mode:reportMode};
   });
-  assert.equal(formats.compact,'*DE PRATI ROTONDA*\n\nHotel Collection Soft 70x50 #4\nHotel Collection Firm 70x50 #2\n\n*Total: 6 unidades.*');
-  assert.equal(formats.long,'*DE PRATI ROTONDA*\nVentas | 26/11/2026\n\n*Almohadas*\n- 4 Hotel Collection Soft 70x50\n- 2 Hotel Collection Firm 70x50\n\n*Total: 6 unidades.*');
+  assert.equal(formats.compact,'*DEPRATI ROTONDA*\n\nHotel Collection Soft 70x50 #4\nHotel Collection Firm 70x50 #2\n\n*Total: 6 unidades.*');
+  assert.equal(formats.long,'*DEPRATI ROTONDA*\nVentas | 26/11/2026\n\n*Almohadas*\n- 4 Hotel Collection Soft 70x50\n- 2 Hotel Collection Firm 70x50\n\n*Total: 6 unidades.*');
   assert.equal(formats.mode,'compact');
   assert.equal(formats.copied,formats.compact);
   assert.ok(formats.preview.includes('Hotel Collection Soft 70x50 #4'));
