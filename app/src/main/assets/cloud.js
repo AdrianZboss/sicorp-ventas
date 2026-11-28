@@ -202,7 +202,7 @@ function save(){
 function rollbackLocal(){records=clone(last);render();}
 function dirty(){return !!meta.pending||!!meta.events?.length||!meta.base||!equal(records,meta.base.records);}
 function pendingStores(){return Object.keys(names).some(id=>{const s=id===store?{records,meta}:stores[id];return !!s.meta.pending||!!s.meta.events?.length||(s.meta.base?!equal(s.records,s.meta.base.records):!empty(s.records));});}
-function showLogin(){if(storeDialog.open)storeDialog.close();refreshBio();
+function showLogin(){if(storeDialog.open)storeDialog.close();if(analytics.open)analytics.close();analyticsBody.replaceChildren();refreshBio();
  if(!login.open){pass.inputMode='numeric';keyboard.textContent='ABC';keyboard.setAttribute('aria-label','Cambiar a teclado completo');pass.value='';login.showModal();}else pass.value='';
 }
 // Idle policy applies equally to Android and every browser storage mode.
@@ -492,34 +492,97 @@ setInterval(()=>{if(unlocked&&!conflict)sync();},12000);window.addEventListener(
  }
 
 const storeDialog=element('dialog'),storeCards=element('div'),storeMessage=element('p');
-storeDialog.id='sicorp-store-selector';storeMessage.className='muted';storeDialog.append(element('h2','Seleccionar tienda'),element('p','Elige la tienda que vas a gestionar.'),storeCards,storeMessage);document.body.append(storeDialog);
+storeDialog.id='sicorp-store-selector';storeMessage.className='muted';storeMessage.setAttribute('role','status');const welcomeBrand=element('p','SICORP · GESTIÓN COMERCIAL');welcomeBrand.className='welcome-brand';const welcomeTitle=element('h2','Bienvenido a SICORP');welcomeTitle.id='sicorp-welcome-title';storeDialog.setAttribute('aria-labelledby',welcomeTitle.id);const welcomeSubtitle=element('p','Selecciona una tienda para consultar su rendimiento o registrar ventas.');welcomeSubtitle.className='welcome-subtitle';storeCards.className='welcome-stores';storeDialog.append(welcomeBrand,welcomeTitle,welcomeSubtitle,storeCards,storeMessage);document.body.append(storeDialog);
 storeDialog.addEventListener('cancel',e=>e.preventDefault());
 const storeStyle=element('style');storeStyle.textContent='#sicorp-store-selector{width:min(520px,calc(100vw - 28px));background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:24px;padding:22px}#sicorp-store-selector::backdrop{background:var(--canvas);opacity:1}#sicorp-store-selector button{width:100%;text-align:left;display:grid;gap:6px;padding:16px;margin:10px 0;border:1px solid var(--line);background:var(--soft);color:var(--text);border-radius:16px}#sicorp-store-selector button strong{font-size:20px}#sicorp-store-selector button small{color:var(--muted)}html[data-sicorp-theme] .nav{position:fixed!important;inset:auto 0 0!important;z-index:100;isolation:isolate;transform:translateZ(0);pointer-events:auto}.nav button{touch-action:manipulation;pointer-events:auto;min-height:56px}main{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))!important}#toast{pointer-events:none}#sicorp-store-stats .store-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#sicorp-store-stats .store-metric{background:var(--soft);padding:12px;border-radius:12px;min-width:0}#sicorp-store-stats .store-metric strong{font-size:21px;display:block}';storeStyle.textContent+='#sicorp-store-selector{box-sizing:border-box;max-height:90dvh;overflow:auto;padding:24px}#sicorp-store-selector h2{font-size:26px;margin:0 0 8px}#sicorp-store-selector button{background:var(--surface);padding:16px;gap:12px}#sicorp-store-selector button:focus-visible{outline:2px solid currentColor;outline-offset:2px}#sicorp-store-selector .store-card-heading{display:flex;justify-content:space-between;align-items:center;gap:8px}#sicorp-store-selector .store-card-heading span{font-size:12px;color:var(--muted)}#sicorp-store-selector .store-card-metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}#sicorp-store-selector .store-card-metrics div{padding:10px;background:var(--soft);border-radius:12px}#sicorp-store-selector .store-card-metrics strong,#sicorp-store-selector .store-card-metrics small{display:block}';document.head.append(storeStyle);
 const storeButton=element('button');storeButton.id='sicorp-store-nav';storeButton.type='button';storeButton.append(element('b','▣'),document.createTextNode('Tiendas'));document.querySelector('.nav').prepend(storeButton);
-const analytics=element('section');analytics.id='sicorp-store-stats';analytics.className='card';$('history').prepend(analytics);
+const analytics=element('dialog');analytics.id='sicorp-store-stats';analytics.setAttribute('aria-labelledby','sicorp-stats-title');
+const analyticsHeader=element('div');analyticsHeader.className='stats-header';const analyticsTitle=element('h2','Estadísticas');analyticsTitle.id='sicorp-stats-title';const closeStats=element('button','Cerrar');closeStats.type='button';closeStats.className='stats-close';closeStats.onclick=()=>analytics.close();analyticsHeader.append(analyticsTitle,closeStats);
+const analyticsFilters=element('div');analyticsFilters.className='stats-filters';const periodLabel=element('label','Período');periodLabel.htmlFor='sicorp-stats-period';const periodSelect=element('select');periodSelect.id='sicorp-stats-period';for(const [v,t] of [['month','Este mes'],['7','Últimos 7 días'],['30','Últimos 30 días'],['all','Todo el historial']]){const opt=element('option',t);opt.value=v;periodSelect.append(opt);}periodSelect.onchange=paintAnalytics;analyticsFilters.append(periodLabel,periodSelect);
+const analyticsBody=element('div');analyticsBody.className='stats-body';analytics.append(analyticsHeader,analyticsFilters,analyticsBody);document.body.append(analytics);
+const statsButton=element('button');statsButton.id='sicorp-stats-nav';statsButton.type='button';statsButton.append(element('b','▥'),document.createTextNode('Estadísticas'));storeButton.after(statsButton);
+function showAnalytics(){if(!unlocked||locking||storeDialog.open||$('modal').open)return;paintAnalytics();if(!analytics.open)analytics.showModal();}
+statsButton.onclick=showAnalytics;
+const statsEntry=element('button','Ver estadísticas de la tienda ›');statsEntry.type='button';statsEntry.id='sicorp-stats-entry';statsEntry.className='full';statsEntry.onclick=showAnalytics;$('catalog').prepend(statsEntry);
+storeStyle.textContent+=`
+#sicorp-store-selector{width:min(760px,calc(100vw - 24px));padding:clamp(18px,4vw,34px);border-radius:24px;box-shadow:0 20px 70px #0002}
+#sicorp-store-selector .welcome-brand{color:var(--accent);font-size:11px;letter-spacing:1.5px;font-weight:800;margin:0 0 14px}
+#sicorp-store-selector h2{font-size:clamp(25px,5vw,34px);line-height:1.15;letter-spacing:-.7px}
+#sicorp-store-selector .welcome-subtitle{font-size:14px;color:var(--muted);line-height:1.5;margin:10px 0 20px}
+#sicorp-store-selector .welcome-stores{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#sicorp-store-selector button{margin:0;border:1px solid var(--line);padding:16px;border-radius:18px;gap:12px;transition:border-color .15s;background:var(--surface)}
+#sicorp-store-selector button:hover,#sicorp-store-selector button:focus-visible{border-color:var(--accent)}
+#sicorp-store-selector .store-card-heading strong{font-size:17px;line-height:1.25}
+#sicorp-store-selector .store-card-heading span{font-size:12px;white-space:nowrap}
+#sicorp-store-selector .store-card-metrics strong{font-size:26px;line-height:1.15;font-variant-numeric:tabular-nums}
+#sicorp-store-selector .store-card-metrics small{font-size:11px;line-height:1.3;margin-top:4px}
+#sicorp-store-selector .store-comparison{font-size:13px;font-weight:700;line-height:1.4}
+#sicorp-store-selector .store-cta{display:block;background:var(--selected);color:var(--accent);text-align:center;padding:11px;border-radius:10px;font-weight:750;font-size:14px}
+#sicorp-store-selector .store-foot{font-size:11px;color:var(--muted);line-height:1.35}
+#sicorp-store-selector .trend-up{color:var(--accent)}#sicorp-store-selector .trend-down{color:var(--text)}
+#sicorp-stats-entry{margin:0 0 12px;padding:13px;text-align:left;background:var(--selected);color:var(--accent);border:1px solid var(--line);border-radius:14px;font-weight:750}
+#sicorp-store-stats{box-sizing:border-box;width:min(900px,calc(100vw - 20px));max-height:94dvh;background:var(--canvas);color:var(--text);border:1px solid var(--line);border-radius:20px;padding:clamp(14px,3vw,26px);overflow:auto}
+#sicorp-store-stats::backdrop{background:var(--canvas);opacity:.92}
+#sicorp-store-stats .stats-header{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:12px}
+#sicorp-store-stats .stats-header h2{margin:0;font-size:24px}
+#sicorp-store-stats .stats-close,#sicorp-store-stats select{background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+#sicorp-store-stats .stats-filters{display:flex;align-items:center;gap:12px;margin-bottom:12px;color:var(--muted);font-size:13px}
+#sicorp-store-stats .stats-body{display:grid;gap:14px}
+#sicorp-store-stats .stats-panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;min-width:0}
+#sicorp-store-stats h3{font-size:16px;margin:0 0 10px}
+#sicorp-store-stats .stats-summary{margin:0;color:var(--muted);font-size:13px}
+#sicorp-store-stats .store-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#sicorp-store-stats .store-metric small{font-size:12px;color:var(--muted)}
+#sicorp-store-stats .stats-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;margin:9px 0;font-size:13px;align-items:center}
+#sicorp-store-stats .stats-row span{overflow-wrap:anywhere}
+#sicorp-store-stats .stats-row strong{font-variant-numeric:tabular-nums}
+#sicorp-store-stats .stats-track{grid-column:1/-1;height:7px;background:var(--soft);border-radius:7px;overflow:hidden}
+#sicorp-store-stats .stats-track i{display:block;background:var(--accent);height:100%;border-radius:7px}
+#sicorp-store-stats .stats-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#sicorp-store-stats .stats-note{font-size:12px;line-height:1.5;color:var(--muted);margin:4px 0}
+@media(max-width:590px){#sicorp-store-selector .welcome-stores,#sicorp-store-stats .stats-pair{grid-template-columns:1fr}.nav button{font-size:10px}.nav b{max-width:100%}}
+`;
  if(bioSupported){const box=element('section');box.className='card';box.append(element('h2','Acceso biométrico'),element('p','La huella o biometría permanece en Android. Puedes desactivar este acceso y volver a usar tu clave.'));
   const remove=element('button','Desactivar biometría en este dispositivo');remove.type='button';remove.className='full';remove.onclick=()=>{if(unlocked&&confirm('¿Desactivar el acceso biométrico de este dispositivo?')){Native.biometricDisable();notify('Acceso biométrico desactivado.');}};box.append(remove);$('history').append(box);
  }
-function statsFor(data){
- const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
- const p=Object.fromEntries(parts.map(x=>[x.type,x.value])),date=p.year+'-'+p.month+'-'+p.day,month=date.slice(0,7);
- const entries=Object.entries(data).filter(([d])=>d.startsWith(month)),units=rs=>rs.reduce((n,x)=>n+x.q,0),counts=new Map();
- for(const [,rs] of entries)for(const x of rs)counts.set(x.id,(counts.get(x.id)||0)+x.q);
- const top=[...counts].sort((a,b)=>b[1]-a[1])[0];
- return {today:units(data[date]||[]),month:entries.reduce((n,[,rs])=>n+units(rs),0),days:entries.filter(([,rs])=>rs.length).length,top:top?catalog.find(p=>p.id===top[0])?.name:null};
+function ecuadorDate(value=new Date()){
+ const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(value).map(x=>[x.type,x.value]));
+ return p.year+'-'+p.month+'-'+p.day;
 }
+function shiftDate(date,n){const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
+const totalUnits=rows=>(rows||[]).reduce((n,x)=>n+x.q,0);
+function statsFor(data){
+ const date=ecuadorDate(),yesterday=shiftDate(date,-1),month=date.slice(0,7);
+ const entries=Object.entries(data).filter(([d])=>d.startsWith(month)&&d<=date);
+ return {today:totalUnits(data[date]),yesterday:totalUnits(data[yesterday]),month:entries.reduce((n,[,rs])=>n+totalUnits(rs),0)};
+}
+function comparison(s){const d=s.today-s.yesterday;if(s.yesterday===0)return s.today===0?'Sin ventas hoy ni ayer':'+'+s.today+' unidades frente a ayer';return (d>0?'+':d<0?'−':'')+Math.abs(d)+' unidades · '+(d>0?'+':d<0?'−':'')+Math.abs(Math.round(d/s.yesterday*100))+'% vs. ayer';}
 function stylo(t){return store==='pycca'?String(t).replace(/deconova/gi,'STYLO'):String(t);}
 function relabel(root){if(store!=='pycca'||!root)return;const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode())if(/deconova/i.test(n.nodeValue))n.nodeValue=stylo(n.nodeValue);}
 function paintAnalytics(){
- const s=statsFor(records);analytics.replaceChildren(element('h2','Rendimiento mensual'));const grid=element('div');grid.className='store-grid';
- for(const [v,l] of [[s.today,'Unidades hoy'],[s.month,'Unidades este mes'],[s.days,'Días con ventas'],[s.days?(s.month/s.days).toFixed(1):'0','Unidades por día activo']]){const item=element('div');item.className='store-metric';item.append(element('strong',String(v)),element('small',l));grid.append(item);}
- analytics.append(grid,element('p',s.top?'Más vendido: '+stylo(s.top):'Sin ventas este mes.'));
- const log=meta.eventLog||[],fmt=new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil',dateStyle:'short',timeStyle:'short'}),hourFmt=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Guayaquil',hour:'2-digit',hourCycle:'h23'});
- analytics.append(element('h3','Horas de registro'));
- if(log.length){const counts=new Map();for(const x of log){const h=hourFmt.format(new Date(x.registered_at));counts.set(h,(counts.get(h)||0)+1);}const top=[...counts].sort((a,b)=>b[1]-a[1])[0];analytics.append(element('p','Hora con más registros: '+top[0]+':00 ('+top[1]+' registros recientes)'));
-   for(const x of log.slice(0,8)){const line=element('p',fmt.format(new Date(x.registered_at))+' · '+x.units+' unidad'+(x.units===1?'':'es')+' · venta '+fmtDay(x.sale_date));line.className='muted';analytics.append(line);}
- }else analytics.append(element('p','Aún no hay ventas con hora registrada.'));
- const foot=element('p','Hora de registro en Ecuador, no necesariamente hora efectiva de venta. Hasta 250 registros recientes; no incluye horas de ventas antiguas ni convierte correcciones en nuevas ventas.');foot.className='muted';analytics.append(foot);
+ if(!unlocked){analyticsBody.replaceChildren();return;}
+ const today=ecuadorDate(),period=periodSelect.value,first=period==='month'?today.slice(0,7)+'-01':period==='all'?'0000-01-01':shiftDate(today,1-Number(period));
+ const rows=Object.entries(records).filter(([d])=>d>=first&&d<=today).sort(([a],[b])=>a.localeCompare(b));
+ const totals=rows.map(([d,r])=>[d,totalUnits(r)]),total=totals.reduce((s,[,v])=>s+v,0),active=totals.filter(([,v])=>v>0).length;
+ const products=new Map(),categories=new Map(),sizes=new Map(),weekdays=new Map(),byHour=new Map();
+ const catalogMap=new Map(catalog.map(p=>[String(p.id),p]));
+ const add=(map,key,value)=>map.set(key,(map.get(key)||0)+value);
+ const rank=map=>[...map].sort((a,b)=>b[1]-a[1]||String(a[0]).localeCompare(String(b[0]),'es'));
+ const wd=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+ for(const [d,items] of rows){add(weekdays,wd[new Date(d+'T12:00:00Z').getUTCDay()],totalUnits(items));for(const x of items){const p=catalogMap.get(String(x.id));add(products,p?stylo(p.name):'Referencia '+x.id,x.q);add(categories,p?.cat||'Sin categoría',x.q);add(sizes,p?.variants?.[x.v]?.size||'Sin medida',x.q);}}
+ const log=(meta.eventLog||[]).filter(x=>{const d=ecuadorDate(new Date(x.registered_at));return d>=first&&d<=today;});
+ const hourFmt=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Guayaquil',hour:'2-digit',hourCycle:'h23'});for(const x of log)add(byHour,hourFmt.format(new Date(x.registered_at))+':00',x.units);
+ const panel=(title,items,note)=>{const section=element('section');section.className='stats-panel';section.append(element('h3',title));const max=Math.max(1,...items.map(x=>x[1]));if(!items.length)section.append(element('p','Sin datos en este período.'));for(const [label,value] of items){const row=element('div');row.className='stats-row';row.append(element('span',label),element('strong',String(value)));const track=element('div');track.className='stats-track';const bar=element('i');bar.style.width=Math.max(0,Math.min(100,value/max*100))+'%';track.append(bar);row.append(track);section.append(row);}if(note){const p=element('p',note);p.className='stats-note';section.append(p);}return section;};
+ const summary=element('p',names[store]+' · '+(period==='all'?'Todo el historial':fmtDay(first)+' al '+fmtDay(today)));summary.className='stats-summary';
+ const metrics=element('section');metrics.className='stats-panel';metrics.append(element('h3','Indicadores comerciales'));const grid=element('div');grid.className='store-grid';
+ const best=rank(new Map(totals))[0];
+ for(const [v,l] of [[total,'Unidades vendidas'],[active,'Días con ventas'],[active?(total/active).toFixed(1):'0','Unidades / día con ventas'],[best&&best[1]>0?best[1]:0,'Mayor venta diaria']]){const item=element('div');item.className='store-metric';item.append(element('strong',String(v)),element('small',l));grid.append(item);}
+ metrics.append(grid);const trend=element('p',comparison(statsFor(records)));trend.className='stats-note';metrics.append(trend);
+ let timeline=[];if(period==='all'){const months=new Map();for(const [d,v] of totals)add(months,d.slice(0,7),v);timeline=[...months].slice(-24).map(([d,v])=>[d,v]);}else{const daily=new Map(totals);for(let d=first;d<=today;d=shiftDate(d,1))timeline.push([d.slice(8)+'/'+d.slice(5,7),daily.get(d)||0]);}
+ const pair=element('div');pair.className='stats-pair';pair.append(panel('Categorías',rank(categories).slice(0,12)),panel('Medidas',rank(sizes).slice(0,12)));
+ const pair2=element('div');pair2.className='stats-pair';pair2.append(panel('Días de la semana',rank(weekdays)),panel('Horas de registro', [...byHour].sort(([a],[b])=>a.localeCompare(b)), 'Unidades registradas por hora de Ecuador. Solo eventos disponibles (hasta 250 recientes), no horas de venta históricas. Las correcciones no se contabilizan como registros nuevos.'));
+ const logNote=element('p','Estadísticas de unidades, no de facturación ni margen. Los datos se actualizan con la sincronización de la tienda.');logNote.className='stats-note';
+ analyticsBody.replaceChildren(summary,metrics,panel(period==='all'?'Evolución mensual':'Evolución diaria',timeline,period==='all'?'Hasta 24 meses con registros.':''),panel('Productos más vendidos',rank(products).slice(0,10),'Ranking por unidades en el período seleccionado.'),pair,pair2,logNote);
 }
 function paintStores(){
  if(!unlocked||!storeDialog.open)return;
@@ -527,15 +590,18 @@ function paintStores(){
  for(const id of Object.keys(names)){
   const data=id===store?records:stores[id].records,s=statsFor(data),known=(id===store?meta:stores[id].meta).base;
   const btn=element('button');btn.type='button';btn.dataset.store=id;
-  const heading=element('div');heading.className='store-card-heading';heading.append(element('strong',names[id]),element('span',id===store?'Actual':'Abrir ›'));btn.append(heading);const metrics=element('div');metrics.className='store-card-metrics';for(const [value,label] of [[s.today,'Unidades hoy'],[s.month,'Este mes']]){const metric=element('div');metric.append(element('strong',known||!empty(data)?String(value):'…'),element('small',label));metrics.append(metric);}btn.append(metrics,element('small',storeWarnings[id]||(known?'Última copia disponible · actualización automática':'Nube por verificar')));
+  const available=!!known||!empty(data);const heading=element('div');heading.className='store-card-heading';heading.append(element('strong',names[id]),element('span','Tienda'));btn.append(heading);
+  const metrics=element('div');metrics.className='store-card-metrics';for(const [value,label] of [[s.today,'Unidades hoy'],[s.month,'Este mes']]){const metric=element('div');metric.append(element('strong',available?String(value):'…'),element('small',label));metrics.append(metric);}
+  const compare=element('span',available?comparison(s):'Consultando rendimiento…');compare.className='store-comparison '+(s.today>s.yesterday?'trend-up':s.today<s.yesterday?'trend-down':'');
+  const foot=element('small',storeWarnings[id]||(known?'Datos disponibles · sincronización automática':'Nube por verificar'));foot.className='store-foot';const action=element('span','Ingresar a la tienda ›');action.className='store-cta';btn.append(metrics,compare,foot,action);
   btn.disabled=switching;btn.onclick=()=>chooseStore(id);storeCards.append(btn);
  }
 }
-function showStores(){if(!unlocked||locking||$('modal').open)return;storeMessage.textContent='';if(!storeDialog.open)storeDialog.showModal();paintStores();}
+function showStores(){if(!unlocked||locking||$('modal').open)return;if(analytics.open)analytics.close();storeMessage.textContent='';if(!storeDialog.open)storeDialog.showModal();paintStores();}
 storeButton.onclick=showStores;
 async function chooseStore(id){
  if(!unlocked||locking||switching||!own(names,id))return;
- if(id===store){requestedStore=null;storeDialog.close();return;}
+ if(id===store){requestedStore=null;page('catalog');storeDialog.close();return;}
  if(busy){requestedStore=id;storeMessage.textContent='Abriendo '+names[id]+' al terminar la sincronización…';return;}
  switching=true;const e=epoch;paintStores();
  try{await flushVault();if(!unlocked||locking||e!==epoch)return;

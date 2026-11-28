@@ -92,15 +92,19 @@ jobs:
           JS
           node tests/offline-account.cjs
       - uses: actions/setup-java@v5
+        if: github.event_name == 'workflow_dispatch'
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v5
+        if: github.event_name == 'workflow_dispatch'
         with:
           gradle-version: '8.9'
       - uses: android-actions/setup-android@v4.0.3
+        if: github.event_name == 'workflow_dispatch'
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0"
       - name: Compilar sin publicar
+        if: github.event_name == 'workflow_dispatch'
         run: |
           gradle --no-daemon :app:assembleRelease

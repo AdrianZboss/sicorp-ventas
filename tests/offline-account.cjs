@@ -43,6 +43,14 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   const inner=page.frames().find(x=>x.url().includes('/app/src/main/assets/index.html'));
   assert.ok(inner);
   assert.equal(await f.locator('header h1').textContent(),'DEPRATI ROTONDA');
+  await f.locator('#sicorp-stats-entry').click();
+  await f.locator('#sicorp-store-stats[open]').waitFor();
+  assert.equal(await f.locator('#sicorp-store-stats').getByRole('heading',{name:'Productos más vendidos'}).count(),1);
+  await f.locator('#sicorp-stats-period').selectOption('7');
+  await f.locator('#sicorp-store-stats').getByRole('button',{name:'Cerrar',exact:true}).click();
+  await f.locator('#sicorp-store-nav').click();
+  assert.equal(await f.locator('#sicorp-store-selector .store-comparison').count(),2);
+  await f.locator('#sicorp-store-selector [data-store="deprati"]').click();
   // Removed reference remains resolvable for old records but cannot be registered.
   await inner.evaluate(()=>{const p=catalog.find(x=>String(x.id)==='35');if(!p)throw Error('Historical product missing');open(p);});
   assert.equal(await f.locator('#modal').isVisible(),false);
