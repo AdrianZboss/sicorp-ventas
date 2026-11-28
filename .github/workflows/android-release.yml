@@ -104,4 +104,8 @@ jobs:
         run: |
           set -euo pipefail
           tag="v$APP_VERSION"
-          gh release create "$tag" Sicorp_Ventas.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Sicorp Ventas $APP_VERSION" --notes "APK firmada. VersionCode: $APP_CODE. Instalar como actualizacion sin desinstalar la aplicacion." --latest
+          printf 'APK firmada. VersionCode: %s. Instalar como actualización sin desinstalar la aplicación.\n\n' "$APP_CODE" > release-notes.md
+          gh api "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$GITHUB_SHA" --jq '.content' | base64 --decode > changelog.md
+          awk -v ver="$APP_VERSION" '$0 ~ /^## / { if (found) exit; if ($2 == ver) found=1; next } found { print }' changelog.md >> release-notes.md
+          printf '\n[Historial completo](https://github.com/%s/blob/%s/CHANGELOG.md)\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> release-notes.md
+          gh release create "$tag" Sicorp_Ventas.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Sicorp Ventas $APP_VERSION" --notes-file release-notes.md --generate-notes --latest
