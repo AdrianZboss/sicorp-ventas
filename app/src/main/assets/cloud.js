@@ -42,7 +42,7 @@ function merge(b,l,r,initial){
  return {records:canonical(out),conflicts};
 }
 let meta={base:null,pending:null,owner:null},session=null,epoch=0,busy=false,conflict=false,callbacks=new Map(),seq=0,timer,expiry;
-let unlocked=false,locking=false,owner=null,refreshToken=null,sessionUntil=0, vaultKey=null,vaultSalt=null, vaultStore=null, vaultWrites=0,vaultFailed=false,vaultTail=Promise.resolve(),releaseBrowserLock=null;
+let unlocked=false,locking=false,owner=null,accountId=null,refreshToken=null,sessionUntil=0, vaultKey=null,vaultSalt=null, vaultStore=null, vaultWrites=0,vaultFailed=false,vaultTail=Promise.resolve(),releaseBrowserLock=null;
 let savedDraft=null;
 const names={deprati:'DEPRATI ROTONDA',pycca:'PYCCA'},fresh=()=>({records:{},meta:{base:null,pending:null,owner:null}});
 let store='deprati',stores={deprati:fresh(),pycca:fresh()},switching=false,requestedStore=null,storeWarnings={};
@@ -116,7 +116,7 @@ function freeBrowserLock(){if(releaseBrowserLock){releaseBrowserLock();releaseBr
 function queueVault(){
  if(!unlocked||!vaultKey||!vaultStore)return false;
  const key=vaultKey,salt=vaultSalt,mode=vaultStore;
- capture();const value={owner,refreshToken,verifiedAt:Date.now(),draft:savedDraft,...(native?{}:{records:stores.deprati.records,meta:stores.deprati.meta,pycca:stores.pycca})};
+ capture();const value={owner,accountId,refreshToken,verifiedAt:Date.now(),draft:savedDraft,...(native?{}:{records:stores.deprati.records,meta:stores.deprati.meta,pycca:stores.pycca})};
  vaultWrites++;
  vaultTail=vaultTail.catch(()=>{}).then(async()=>{const raw=await seal(key,salt,value);writeVault(raw,mode);vaultFailed=false;}).catch(err=>{vaultFailed=true;status('No se pudo guardar la copia local. Mantén abierta la aplicación.');throw err;}).finally(()=>{vaultWrites--;});
  vaultTail.catch(()=>{});return true;
@@ -187,7 +187,13 @@ const bioSupported=native&&typeof Native.biometricAvailable==='function'&&Native
   if(kind==='unlock'){bioWaiting=false;bioButton.disabled=false;if(!login.open||enter.disabled)return;if(ok){pass.value=value;form.requestSubmit(enter);}else{refreshBio();msg.textContent=value||'Usa tu clave para continuar.';}}
   else if(kind==='enroll'){if(unlocked)notify(ok?'Biometría activada en este dispositivo.':value||'No se activó la biometría.');}
  };
- form.append(top,mark,title,rule,welcome,msg,labelRow,pass,trustLabel,trustHelp,bioLabel,enter,bioButton,local,foot);login.append(form);document.body.append(login);
+ const personalChoice=element('input'),personalLabel=element('label',' Acceder con mi cuenta comercial personal');
+personalChoice.type='checkbox';personalChoice.id='sicorp-personal-choice';personalLabel.htmlFor=personalChoice.id;personalLabel.prepend(personalChoice);personalLabel.className='login-trust';
+const previousDialog=element('dialog'),previousForm=element('form'),previousLabel=element('label','Clave anterior de la copia local'),previousPass=element('input'),previousOk=element('button','Conservar y trasladar copia'),previousCancel=element('button','Cancelar');
+previousDialog.id='sicorp-rekey-dialog';previousLabel.htmlFor='sicorp-previous-key';previousPass.id='sicorp-previous-key';previousPass.type='password';previousPass.required=true;previousPass.autocomplete='off';previousOk.type='submit';previousCancel.type='button';
+previousForm.append(previousLabel,previousPass,previousOk,previousCancel);previousDialog.append(previousForm);document.body.append(previousDialog);
+function askPreviousKey(){return new Promise(resolve=>{let done=false;const finish=v=>{if(done)return;done=true;previousPass.value='';previousDialog.close();resolve(v);};previousForm.onsubmit=e=>{e.preventDefault();finish(previousPass.value);};previousCancel.onclick=()=>finish(null);previousDialog.oncancel=e=>{e.preventDefault();finish(null);};previousDialog.showModal();});}
+form.append(top,mark,title,rule,welcome,msg,labelRow,pass,personalLabel,trustLabel,trustHelp,bioLabel,enter,bioButton,local,foot);login.append(form);document.body.append(login);
 login.addEventListener('cancel',e=>e.preventDefault());local.onclick=()=>{};
 function status(s){badge.textContent=s;}
 function save(){
@@ -284,7 +290,7 @@ async function endSession(automatic){
  const mode=vaultStore;
  if(!native&&mode==='session'&&!pending&&!draft){try{clearVault(mode);}catch{}if(old)request('/auth/v1/logout?scope=local','POST',null,old.access_token).catch(()=>{});}
  stopIdle();savedDraft=null;security.hidden=true;keep.disabled=lockNow.disabled=false;
- unlocked=false;locking=false;logoutButton.disabled=false;session=null;refreshToken=null;sessionUntil=0;owner=null;vaultKey=null;vaultSalt=null;vaultStore=null;vaultFailed=false;records={};last={};meta={base:null,pending:null,owner:null};resetStores();conflict=false;
+ unlocked=false;locking=false;logoutButton.disabled=false;session=null;refreshToken=null;sessionUntil=0;owner=null;accountId=null;vaultKey=null;vaultSalt=null;vaultStore=null;vaultFailed=false;records={};last={};meta={base:null,pending:null,owner:null};resetStores();conflict=false;
  if($('modal')?.open)$('modal').close();$('restoretext').value='';render();
  evidence.hidden=true;fileList.replaceChildren();file.value='';syncButton.textContent='Iniciar sesión';logoutButton.hidden=true;status('Acceso privado');freeBrowserLock();showLogin();msg.textContent=automatic?'Sesión bloqueada por seguridad. Introduce tu clave para continuar.':'Introduce tu clave para acceder a tu cuenta.';
 }
@@ -301,16 +307,27 @@ async function request(path,method='GET',body=null,token=session?.access_token){
  if(code<200||code>=300){const e=Error('Conexión rechazada ('+code+')');e.code=code;throw e;}
  return raw?JSON.parse(raw):null;
 }
-function acceptSession(s,expected){
- if(!s?.access_token||!s.refresh_token||s.user?.app_metadata?.sicorp_admin!==true||!s.user.id||(expected&&s.user.id!==expected))throw Error('Cuenta no autorizada');
- session=s;owner=s.user.id;refreshToken=s.refresh_token;sessionUntil=Date.now()+Math.max(1,Number(s.expires_in)||3600)*1000;
+function commercialWorkspace(s){
+ const u=s?.user,m=u?.app_metadata;
+ if(!s?.access_token||!s.refresh_token||!u?.id||m?.sicorp_control===true)throw Error('Cuenta no autorizada');
+ if(m?.sicorp_commercial===true&&typeof m.sicorp_workspace==='string'&&/^[a-f0-9-]{36}$/i.test(m.sicorp_workspace))return m.sicorp_workspace;
+ if(m?.sicorp_admin===true)return u.id;
+ throw Error('Cuenta no autorizada');
+}
+function acceptSession(s,expected,expectedAccount){
+ const workspace=commercialWorkspace(s);
+ if((expected&&workspace!==expected)||(expectedAccount&&s.user.id!==expectedAccount))throw Error('Cuenta no autorizada');
+ session=s;owner=workspace;accountId=s.user.id;refreshToken=s.refresh_token;sessionUntil=Date.now()+Math.max(1,Number(s.expires_in)||3600)*1000;
+}
+async function commercialLogin(secret,personal=false){
+ return request('/auth/v1/token?grant_type=password','POST',{email:personal?'personal@sicorp-ventas.example.com':cfg.ownerEmail,password:secret},'');
 }
 async function ensureSession(e){
  if(session&&Date.now()<sessionUntil-60000)return true;
  if(!refreshToken)throw Error('Conecta e inicia sesión para renovar el acceso');
  const s=await request('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:refreshToken},'');
  if(e!==epoch||!unlocked)return false;
- acceptSession(s,owner);if(!queueVault())throw Error('No se pudo guardar la sesión renovada');await flushVault();
+ acceptSession(s,owner,accountId);if(!queueVault())throw Error('No se pudo guardar la sesión renovada');await flushVault();
  evidence.hidden=false;return true;
 }
 async function pull(){const rows=await request(store==='pycca'?'/rest/v1/sicorp_pycca_history?select=revision,records':'/rest/v1/sicorp_history?select=revision,records');if(!Array.isArray(rows)||rows.length>1)throw Error('Respuesta de historial inválida');return rows.length?{revision:Number(rows[0].revision),records:canonical(rows[0].records)}:{revision:0,records:{}};}
@@ -377,7 +394,7 @@ function evidenceStatus(s){status(s);notify(s);}
 async function listFiles(){
  if(!session)return;const e=epoch;
  try{
-  const rows=await request('/storage/v1/object/list/sicorp-evidence','POST',{prefix:session.user.id,limit:100,offset:0,sortBy:{column:'created_at',order:'desc'}});
+  const rows=await request('/storage/v1/object/list/sicorp-evidence','POST',{prefix:owner,limit:100,offset:0,sortBy:{column:'created_at',order:'desc'}});
   if(e!==epoch||!session)return;fileList.replaceChildren();
   for(const x of rows){if(!x.id||!validKey(x.name))continue;const b=element('button',x.name.slice(37));b.type='button';b.className='historybtn';b.onclick=()=>downloadEvidence(x.name,x.metadata?.mimetype);fileList.append(b);}
   if(!fileList.children.length)fileList.append(element('p','Sin evidencias.'));
@@ -385,15 +402,15 @@ async function listFiles(){
 }
 async function downloadEvidence(name,mime){
  if(!session||!validKey(name))return;
- if(native){Native.cloudEvidenceDownload(session.user.id,session.access_token,name,validMime.includes(mime)?mime:'application/octet-stream');return;}
- const e=epoch;try{const r=await fetch(cfg.url+'/storage/v1/object/authenticated/sicorp-evidence/'+session.user.id+'/'+encodeURIComponent(name),{headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+session.access_token},cache:'no-store',credentials:'omit'});if(!r.ok)throw Error();const blob=await r.blob();if(e!==epoch||!session)return;const link=element('a'),url=URL.createObjectURL(blob);link.href=url;link.download=name.slice(37);link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{if(e===epoch)evidenceStatus('No se pudo descargar la evidencia.');}
+ if(native){Native.cloudEvidenceDownload(owner,session.access_token,name,validMime.includes(mime)?mime:'application/octet-stream');return;}
+ const e=epoch;try{const r=await fetch(cfg.url+'/storage/v1/object/authenticated/sicorp-evidence/'+owner+'/'+encodeURIComponent(name),{headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+session.access_token},cache:'no-store',credentials:'omit'});if(!r.ok)throw Error();const blob=await r.blob();if(e!==epoch||!session)return;const link=element('a'),url=URL.createObjectURL(blob);link.href=url;link.download=name.slice(37);link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{if(e===epoch)evidenceStatus('No se pudo descargar la evidencia.');}
 }
 upload.onclick=async()=>{
  if(!session)return;
- if(native){Native.cloudEvidenceUpload(session.user.id,session.access_token);return;}
+ if(native){Native.cloudEvidenceUpload(owner,session.access_token);return;}
  const f=file.files[0];if(!f)return;if(!validMime.includes(f.type)||f.size>10485760){evidenceStatus('Formato inválido o mayor a 10 MB.');return;}
  const e=epoch;upload.disabled=true;
- try{const name=uuid()+'-'+safeName(f.name);const r=await fetch(cfg.url+'/storage/v1/object/sicorp-evidence/'+session.user.id+'/'+encodeURIComponent(name),{method:'POST',headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+session.access_token,'Content-Type':f.type,'x-upsert':'false'},body:f,credentials:'omit',cache:'no-store'});if(!r.ok)throw Error();if(e===epoch&&session){file.value='';evidenceStatus('Evidencia guardada');await listFiles();}}catch{if(e===epoch)evidenceStatus('No se confirmó la subida.');}finally{upload.disabled=false;}
+ try{const name=uuid()+'-'+safeName(f.name);const r=await fetch(cfg.url+'/storage/v1/object/sicorp-evidence/'+owner+'/'+encodeURIComponent(name),{method:'POST',headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+session.access_token,'Content-Type':f.type,'x-upsert':'false'},body:f,credentials:'omit',cache:'no-store'});if(!r.ok)throw Error();if(e===epoch&&session){file.value='';evidenceStatus('Evidencia guardada');await listFiles();}}catch{if(e===epoch)evidenceStatus('No se confirmó la subida.');}finally{upload.disabled=false;}
 };
 refreshFiles.onclick=listFiles;
 window.sicorpEvidenceResult=(ok,message)=>{if(session){evidenceStatus(message);if(ok)listFiles();}};
@@ -407,23 +424,32 @@ persist=function(event){
  return true;
 };
 form.onsubmit=async ev=>{
- ev.preventDefault();if(enter.disabled)return;enter.disabled=true;msg.textContent='Verificando acceso…';const secret=pass.value,enrollBio=bioSupported&&bioCheck.checked;pass.value='';bioCheck.checked=false;
- let existing,opened=null,online=null,mode,restoreDraft=null;
+ ev.preventDefault();if(enter.disabled)return;enter.disabled=true;msg.textContent='Verificando acceso…';const secret=pass.value,personal=personalChoice.checked,enrollBio=bioSupported&&bioCheck.checked;pass.value='';bioCheck.checked=false;
+ let existing,opened=null,online=null,mode,restoreDraft=null,rekey=false;
  try{
   existing=getVault();mode=native?'native':(trust.checked?'local':'session');
   if(!native&&(existing.store==='local'||mode==='local')){if(!await acquireBrowserLock())throw Error('Cierra la otra pestaña SICORP para proteger tu copia local.');existing=getVault();}
-  if(existing.raw){try{opened=await unseal(secret,existing.raw);}catch{throw Error('Clave incorrecta para la copia local. No se ha sobrescrito ningún dato.');}}
-  try{if(!native&&navigator.onLine===false)throw Error('Sin conexión');online=await request('/auth/v1/token?grant_type=password','POST',{email:cfg.ownerEmail,password:secret},'');}
+  if(existing.raw){try{opened=await unseal(secret,existing.raw);}catch{if(!personal)throw Error('Clave incorrecta para la copia local. No se ha sobrescrito ningún dato.');}}
+  try{if(!native&&navigator.onLine===false)throw Error('Sin conexión');online=await commercialLogin(secret,personal||(opened?.data.accountId&&opened.data.accountId!==opened.data.owner));}
   catch(e){if(!opened||e.code&&e.code<500)throw e;online=null;}
   if(!online&&!opened)throw Error('El primer inicio de sesión requiere internet.');
-  if(online)acceptSession(online,opened?.data.owner);
-  else{owner=opened.data.owner;refreshToken=opened.data.refreshToken;session=null;sessionUntil=0;}
+  if(online&&existing.raw&&!opened){
+   if(!personal||online.user?.app_metadata?.sicorp_commercial!==true)throw Error('No se pudo abrir la copia local.');
+   if(!confirm('Este dispositivo tiene una copia cifrada anterior. Para trasladarla a tu cuenta personal, confirma con la clave anterior. No se borrarán las ventas.'))throw Error('Cambio de cuenta cancelado; se conserva la copia.');
+   const previous=await askPreviousKey();
+   if(previous===null)throw Error('Cambio de cuenta cancelado; se conserva la copia.');
+   try{opened=await unseal(previous,existing.raw);}catch{throw Error('Clave incorrecta para la copia local. No se ha sobrescrito ningún dato.');}
+   if(opened.data.owner!==commercialWorkspace(online))throw Error('La copia local pertenece a otro espacio.');
+   rekey=true;
+  }
+  if(online)acceptSession(online,opened?.data.owner,rekey?null:opened&&(opened.data.accountId||opened.data.owner));
+  else{owner=opened.data.owner;accountId=opened.data.accountId||owner;refreshToken=opened.data.refreshToken;session=null;sessionUntil=0;}
   resetStores();
  if(native){stores.deprati=readNative();stores.pycca=readNative('pycca');}
  else if(opened){stores.deprati=readStore(opened.data);stores.pycca=readStore(opened.data.pycca);}
  for(const state of Object.values(stores))if(state.meta.owner&&state.meta.owner!==owner)throw Error('El historial local pertenece a otra cuenta.');
  loadStore(opened?.data.draft?.store==='pycca'?'pycca':'deprati');
- if(opened){vaultKey=opened.key;vaultSalt=opened.salt;}
+ if(opened&&!rekey){vaultKey=opened.key;vaultSalt=opened.salt;}
   else{vaultSalt=random(16);vaultKey=await derive(secret,vaultSalt);}
   if(!vaultKey)throw Error('No se pudo proteger la sesión local.');
   restoreDraft=opened?.data.draft||null;savedDraft=null;
@@ -433,9 +459,9 @@ form.onsubmit=async ev=>{
   if(!native&&existing.store&&existing.store!==mode)clearVault(existing.store);
   login.close();security.hidden=false;idlePreference.hidden=false;resetIdle();render();if(restoreDraft)window.sicorpRestoreDraft?.(restoreDraft);else showStores();syncButton.textContent='Sincronizar';logoutButton.textContent='Bloquear sesión';logoutButton.hidden=false;evidence.hidden=!session;
   status(session?'Cuenta conectada · sincronizando…':'Sin conexión · datos locales protegidos');
-  sync();if(session)listFiles();if(enrollBio&&unlocked){Native.biometricEnroll(secret);}
+  sync();if(session)listFiles();if(rekey&&bioSupported)Native.biometricDisable();if(enrollBio&&unlocked&&!rekey){Native.biometricEnroll(secret);}
  }catch(e){
-  stopIdle();savedDraft=null;security.hidden=true;unlocked=false;session=null;sessionUntil=0;refreshToken=null;owner=null;vaultKey=null;vaultSalt=null;vaultStore=null;records={};last={};meta={base:null,pending:null,owner:null};resetStores();freeBrowserLock();render();
+  stopIdle();savedDraft=null;security.hidden=true;unlocked=false;session=null;sessionUntil=0;refreshToken=null;owner=null;accountId=null;vaultKey=null;vaultSalt=null;vaultStore=null;records={};last={};meta={base:null,pending:null,owner:null};resetStores();freeBrowserLock();render();
   msg.textContent=e?.message?.startsWith('Clave incorrecta')||e?.message?.startsWith('Cierra')||e?.message?.includes('copia')||e?.message?.includes('cuenta')?e.message:'No se pudo acceder. Verifica tu clave e internet. El primer acceso requiere conexión.';
  }finally{enter.disabled=false;}
 };
@@ -678,6 +704,7 @@ adminPass.id='sicorp-admin-key';adminLabel.htmlFor=adminPass.id;adminPass.type='
 adminForm.append(adminLabel,adminPass,adminSubmit);adminDialog.append(adminTitle,element('p','Administración comercial de solo lectura. Requiere una cuenta administrativa independiente y conexión a Internet.'),adminForm,adminStatus,adminBody,adminClose);document.body.append(adminDialog);
 storeStyle.textContent+=`
 #sicorp-admin-dialog{box-sizing:border-box;width:min(620px,calc(100vw - 24px));max-height:90dvh;overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:20px;padding:22px}
+#sicorp-rekey-dialog{box-sizing:border-box;width:min(420px,calc(100vw - 24px));padding:20px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:16px}#sicorp-rekey-dialog form{display:grid;gap:12px}#sicorp-rekey-dialog input{padding:12px;background:var(--soft);color:var(--text);border:1px solid var(--line);border-radius:10px}
 #sicorp-admin-dialog::backdrop{background:var(--canvas);opacity:.95}
 #sicorp-admin-dialog form{display:grid;gap:10px;margin:16px 0}
 #sicorp-admin-dialog input{box-sizing:border-box;width:100%;padding:12px;background:var(--soft);color:var(--text);border:1px solid var(--line);border-radius:12px}
