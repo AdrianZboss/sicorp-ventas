@@ -44,24 +44,37 @@ function merge(b,l,r,initial){
 let meta={base:null,pending:null,owner:null},session=null,epoch=0,busy=false,conflict=false,callbacks=new Map(),seq=0,timer,expiry;
 let unlocked=false,locking=false,owner=null,refreshToken=null,sessionUntil=0, vaultKey=null,vaultSalt=null, vaultStore=null, vaultWrites=0,vaultFailed=false,vaultTail=Promise.resolve(),releaseBrowserLock=null;
 let savedDraft=null;
+const names={deprati:'DEPRATI ROTONDA',pycca:'PYCCA'},fresh=()=>({records:{},meta:{base:null,pending:null,owner:null}});
+let store='deprati',stores={deprati:fresh(),pycca:fresh()},switching=false,requestedStore=null,storeWarnings={};
+function capture(){stores[store]={records:canonical(records),meta:clone(meta)};}
+function resetStores(){store='deprati';stores={deprati:fresh(),pycca:fresh()};switching=false;requestedStore=null;storeWarnings={};}
+function loadStore(id){store=id;records=clone(stores[id].records);meta=clone(stores[id].meta);meta.owner=owner;last=clone(records);}
+function eventList(v){
+ if(v==null)return [];
+ if(!Array.isArray(v))throw Error('Registro de horas inválido');
+ const seen=new Set();
+ return v.map(x=>{if(!x||typeof x.id!=='string'||!/^[0-9a-f-]{36}$/.test(x.id)||seen.has(x.id)||!/^\d{4}-\d{2}-\d{2}$/.test(x.sale_date)||!Number.isFinite(Date.parse(x.registered_at))||!Number.isSafeInteger(x.units)||x.units<1)throw Error('Registro de horas inválido');seen.add(x.id);return {id:x.id,sale_date:x.sale_date,registered_at:new Date(x.registered_at).toISOString(),units:x.units};});
+}
+function mergeEvents(...groups){return [...new Map(groups.flat().map(x=>[x.id,x])).values()].sort((a,b)=>b.registered_at.localeCompare(a.registered_at)).slice(0,250);}
+function readStore(v){return v?{records:canonical(v.records||{}),meta:validMeta(v.meta||{})}:fresh();}
 const vaultName='sicorp.account.v3', encoder=new TextEncoder(),decoder=new TextDecoder();
 const b64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);};
 const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const random=n=>crypto.getRandomValues(new Uint8Array(n));
-function readNative(){
- const m=JSON.parse(Native.cloudMeta()||'{}');
- const r=canonical(JSON.parse(Native.read()||'{}'));
+function readNative(id='deprati'){
+ const m=JSON.parse((id==='pycca'?Native.cloudPyccaMeta():Native.cloudMeta())||'{}');
+ const r=canonical(JSON.parse((id==='pycca'?Native.cloudPyccaRead():Native.read())||'{}'));
  const v={base:null,pending:null,owner:m.owner||null};
  if(m.base){if(!Number.isSafeInteger(m.base.revision))throw Error('Revisión local inválida');v.base={revision:m.base.revision,records:canonical(m.base.records)};}
- if(m.pending)v.pending={...m.pending,records:canonical(m.pending.records)};
- return {records:r,meta:v};
+ if(m.pending)v.pending={...m.pending,records:canonical(m.pending.records),events:eventList(m.pending.events)};
+ v.events=eventList(m.events);v.eventLog=eventList(m.eventLog);return {records:r,meta:v};
 }
 function validMeta(m){
  if(!m||typeof m!=='object')throw Error('Metadatos inválidos');
  const out={base:null,pending:null,owner:m.owner||null};
  if(m.base){if(!Number.isSafeInteger(m.base.revision)||m.base.revision<0)throw Error('Revisión inválida');out.base={revision:m.base.revision,records:canonical(m.base.records)};}
- if(m.pending){if(typeof m.pending.id!=='string'||!Number.isSafeInteger(m.pending.expected))throw Error('Operación inválida');out.pending={...m.pending,records:canonical(m.pending.records)};}
- return out;
+ if(m.pending){if(typeof m.pending.id!=='string'||!Number.isSafeInteger(m.pending.expected))throw Error('Operación inválida');out.pending={...m.pending,records:canonical(m.pending.records),events:eventList(m.pending.events)};}
+ out.events=eventList(m.events);out.eventLog=eventList(m.eventLog);return out;
 }
 function getVault(){if(native){const raw=Native.cloudVaultRead();return {raw:raw||null,store:'native'};}
  const temporary=sessionStorage.getItem(vaultName);if(temporary)return {raw:temporary,store:'session'};
@@ -103,7 +116,7 @@ function freeBrowserLock(){if(releaseBrowserLock){releaseBrowserLock();releaseBr
 function queueVault(){
  if(!unlocked||!vaultKey||!vaultStore)return false;
  const key=vaultKey,salt=vaultSalt,mode=vaultStore;
- const value={owner,refreshToken,verifiedAt:Date.now(),draft:savedDraft,...(native?{}:{records:canonical(records),meta:clone(meta)})};
+ capture();const value={owner,refreshToken,verifiedAt:Date.now(),draft:savedDraft,...(native?{}:{records:stores.deprati.records,meta:stores.deprati.meta,pycca:stores.pycca})};
  vaultWrites++;
  vaultTail=vaultTail.catch(()=>{}).then(async()=>{const raw=await seal(key,salt,value);writeVault(raw,mode);vaultFailed=false;}).catch(err=>{vaultFailed=true;status('No se pudo guardar la copia local. Mantén abierta la aplicación.');throw err;}).finally(()=>{vaultWrites--;});
  vaultTail.catch(()=>{});return true;
@@ -164,21 +177,32 @@ foot.className='login-foot';foot.append(element('span','🔒'),element('span','A
 const trust=element('input'),trustLabel=element('label',' Guardar copia cifrada en este dispositivo personal'),trustHelp=element('p','En equipos compartidos, no actives esta opción. Los cambios sin conexión se conservan en esta pestaña hasta sincronizar.');
 trust.type='checkbox';trust.id='sicorp-trusted-device';trustLabel.htmlFor=trust.id;trustLabel.prepend(trust);trustLabel.className='login-trust';trustHelp.className='login-message';trustLabel.hidden=trustHelp.hidden=native;
 try{trust.checked=!native&&getVault().store==='local';}catch{}
-form.append(top,mark,title,rule,welcome,msg,labelRow,pass,trustLabel,trustHelp,enter,local,foot);login.append(form);document.body.append(login);
+const bioSupported=native&&typeof Native.biometricAvailable==='function'&&Native.biometricAvailable();
+ const bioButton=element('button','Acceder con huella / biometría'),bioLabel=element('label'),bioCheck=element('input');
+ bioButton.type='button';bioButton.className='login-local';bioButton.hidden=true;bioCheck.type='checkbox';bioLabel.className='login-trust';bioLabel.append(bioCheck,document.createTextNode('Activar biometría en este dispositivo'));bioLabel.hidden=true;
+ let bioWaiting=false;
+ function refreshBio(){const ready=bioSupported&&Native.biometricEnabled();bioButton.hidden=!ready;bioLabel.hidden=!bioSupported||ready;bioCheck.checked=false;bioButton.disabled=false;bioWaiting=false;}
+ bioButton.onclick=()=>{if(!bioSupported||!login.open||enter.disabled||bioWaiting)return;bioWaiting=true;bioButton.disabled=true;msg.textContent='Verifica tu identidad en el dispositivo.';Native.biometricUnlock();};
+ window.sicorpBioResult=(kind,ok,value)=>{
+  if(kind==='unlock'){bioWaiting=false;bioButton.disabled=false;if(!login.open||enter.disabled)return;if(ok){pass.value=value;form.requestSubmit(enter);}else{refreshBio();msg.textContent=value||'Usa tu clave para continuar.';}}
+  else if(kind==='enroll'){if(unlocked)notify(ok?'Biometría activada en este dispositivo.':value||'No se activó la biometría.');}
+ };
+ form.append(top,mark,title,rule,welcome,msg,labelRow,pass,trustLabel,trustHelp,bioLabel,enter,bioButton,local,foot);login.append(form);document.body.append(login);
 login.addEventListener('cancel',e=>e.preventDefault());local.onclick=()=>{};
 function status(s){badge.textContent=s;}
 function save(){
  try{
   if(!unlocked)return false;
   const v=canonical(records);meta.owner=owner;
-  if(native){if(!Native.cloudSave(JSON.stringify(v),JSON.stringify(meta)))throw Error('No se pudo guardar');}
+  if(native){const ok=store==='pycca'?Native.cloudPyccaSave(JSON.stringify(v),JSON.stringify(meta)):Native.cloudSave(JSON.stringify(v),JSON.stringify(meta));if(!ok)throw Error('No se pudo guardar');capture();}
   else if(!queueVault())throw Error('No se pudo preparar copia local');
-  last=clone(v);return true;
+  last=clone(v);paintStores();return true;
  }catch(e){return false;}
 }
 function rollbackLocal(){records=clone(last);render();}
-function dirty(){return !!meta.pending||!meta.base||!equal(records,meta.base.records);}
-function showLogin(){
+function dirty(){return !!meta.pending||!!meta.events?.length||!meta.base||!equal(records,meta.base.records);}
+function pendingStores(){return Object.keys(names).some(id=>{const s=id===store?{records,meta}:stores[id];return !!s.meta.pending||!!s.meta.events?.length||(s.meta.base?!equal(s.records,s.meta.base.records):!empty(s.records));});}
+function showLogin(){if(storeDialog.open)storeDialog.close();refreshBio();
  if(!login.open){pass.inputMode='numeric';keyboard.textContent='ABC';keyboard.setAttribute('aria-label','Cambiar a teclado completo');pass.value='';login.showModal();}else pass.value='';
 }
 // Idle policy applies equally to Android and every browser storage mode.
@@ -248,8 +272,8 @@ if(!native&&window.parent!==window){try{window.parent.addEventListener('focus',r
 window.sicorpCheckIdle=returnCheck;
 async function endSession(automatic){
  if(!unlocked||locking)return;
- const draft=window.sicorpCaptureDraft?.()||null;
- const pending=dirty()&&(!meta.base||!empty(records)||meta.pending),old=session;
+ const draft=window.sicorpCaptureDraft?.()||null;if(draft)draft.store=store;
+ const pending=pendingStores(),old=session;
  if(!automatic&&pending&&!confirm('Hay cambios pendientes. Se conservarán en este dispositivo'+(!native&&vaultStore==='session'?' mientras esta pestaña siga abierta':'')+'. ¿Bloquear el acceso?'))return;
  if(automatic)coverIdle();
  locking=true;logoutButton.disabled=true;keep.disabled=lockNow.disabled=true;const e=++epoch;busy=false;clearTimeout(timer);clearTimeout(expiry);
@@ -260,11 +284,11 @@ async function endSession(automatic){
  const mode=vaultStore;
  if(!native&&mode==='session'&&!pending&&!draft){try{clearVault(mode);}catch{}if(old)request('/auth/v1/logout?scope=local','POST',null,old.access_token).catch(()=>{});}
  stopIdle();savedDraft=null;security.hidden=true;keep.disabled=lockNow.disabled=false;
- unlocked=false;locking=false;logoutButton.disabled=false;session=null;refreshToken=null;sessionUntil=0;owner=null;vaultKey=null;vaultSalt=null;vaultStore=null;vaultFailed=false;records={};last={};meta={base:null,pending:null,owner:null};conflict=false;
+ unlocked=false;locking=false;logoutButton.disabled=false;session=null;refreshToken=null;sessionUntil=0;owner=null;vaultKey=null;vaultSalt=null;vaultStore=null;vaultFailed=false;records={};last={};meta={base:null,pending:null,owner:null};resetStores();conflict=false;
  if($('modal')?.open)$('modal').close();$('restoretext').value='';render();
  evidence.hidden=true;fileList.replaceChildren();file.value='';syncButton.textContent='Iniciar sesión';logoutButton.hidden=true;status('Acceso privado');freeBrowserLock();showLogin();msg.textContent=automatic?'Sesión bloqueada por seguridad. Introduce tu clave para continuar.':'Introduce tu clave para acceder a tu cuenta.';
 }
-window.addEventListener('beforeunload',e=>{if(!native&&(vaultWrites||vaultFailed||(unlocked&&vaultStore==='session'&&dirty()))){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(!native&&(vaultWrites||vaultFailed||(unlocked&&vaultStore==='session'&&pendingStores()))){e.preventDefault();e.returnValue='';}});
 window.sicorpCloudReceive=(id,code,body)=>{const f=callbacks.get(id);if(f){callbacks.delete(id);f(Number(code),body);}};
 async function request(path,method='GET',body=null,token=session?.access_token){
  let code,raw;
@@ -289,7 +313,7 @@ async function ensureSession(e){
  acceptSession(s,owner);if(!queueVault())throw Error('No se pudo guardar la sesión renovada');await flushVault();
  evidence.hidden=false;return true;
 }
-async function pull(){const rows=await request('/rest/v1/sicorp_history?select=revision,records');if(!Array.isArray(rows)||rows.length>1)throw Error('Respuesta de historial inválida');return rows.length?{revision:Number(rows[0].revision),records:canonical(rows[0].records)}:{revision:0,records:{}};}
+async function pull(){const rows=await request(store==='pycca'?'/rest/v1/sicorp_pycca_history?select=revision,records':'/rest/v1/sicorp_history?select=revision,records');if(!Array.isArray(rows)||rows.length>1)throw Error('Respuesta de historial inválida');return rows.length?{revision:Number(rows[0].revision),records:canonical(rows[0].records)}:{revision:0,records:{}};}
 function adopt(remote){
  if(!Number.isSafeInteger(remote.revision)||remote.revision<0)throw Error('Revisión inválida');
  const prevMeta=clone(meta),prev=clone(records);
@@ -306,7 +330,7 @@ function adopt(remote){
  if(!save()){meta=prevMeta;records=prev;throw Error('No se pudo guardar el historial');}render();return true;
 }
 async function sync(){
- if(!unlocked||locking||busy||conflict)return;
+ if(!unlocked||locking||busy||conflict||switching)return;
  if(idleDeadline&&idleNow()>=idleDeadline){checkIdle();return;}
  if(!native&&navigator.onLine===false){status('Sin conexión · ventas guardadas localmente');return;}
  busy=true;const e=epoch;status('Sincronizando…');
@@ -318,27 +342,27 @@ async function sync(){
    const remote=await pull();if(e!==epoch||!session)return;
    if(!meta.base||remote.revision!==meta.base.revision){if(!adopt(remote))return;}
   }
-  if(!meta.pending&&equal(records,meta.base.records)){await flushVault();if(e===epoch)status('☁ Sincronizado');return;}
+  if(!meta.pending&&!meta.events?.length&&equal(records,meta.base.records)){await fetchHours(store,meta,e);await flushVault();if(e===epoch)status('☁ Sincronizado');return;}
   if(!meta.pending){
-   meta.pending={id:uuid(),expected:meta.base.revision,records:canonical(records)};
+   meta.pending={id:uuid(),expected:meta.base.revision,records:canonical(records),events:(meta.events||[]).slice(0,100)};
    if(!save()){meta.pending=null;throw Error('No se pudo conservar la operación');}
   }
   await flushVault();if(e!==epoch||!unlocked)return;
   const p=clone(meta.pending);
-  const response=await request('/rest/v1/rpc/sicorp_sync_commit','POST',{p_expected:p.expected,p_records:p.records,p_request:p.id});
+  const response=await commitStore(store,p);
   if(e!==epoch||!session)return;
   if(response.applied===true){
-   meta.base={revision:Number(response.revision),records:p.records};meta.pending=null;
-   if(!save()){meta.pending=p;throw Error('Confirmación local pendiente');}
+   const before=clone(meta);meta.base={revision:Number(response.revision),records:p.records};meta.pending=null;removeSent(meta,p);
+   if(!save()){meta=before;throw Error('Confirmación local pendiente');}
    await flushVault();if(e!==epoch)return;
-   status(equal(records,p.records)?'☁ Sincronizado':'Cambios pendientes');
+   await fetchHours(store,meta,e);if(e===epoch)status(equal(records,p.records)&&!meta.events?.length?'☁ Sincronizado':'Cambios pendientes');
   }else if(response.applied===false){
    meta.pending=null;
    if(!adopt({revision:Number(response.revision),records:canonical(response.records)})){save();return;}
    status('Cambios combinados; sincronización pendiente');
   }else throw Error('Respuesta inesperada');
  }catch(err){if(e===epoch){if(err.code===401||err.code===400||err.code===403){session=null;sessionUntil=0;evidence.hidden=true;status('Acceso a nube pendiente · datos locales conservados');if(err.code!==401){refreshToken=null;syncButton.textContent='Renovar acceso';}}else status('Sin conexión o sincronización pendiente · datos locales conservados');}}
- finally{if(e===epoch)busy=false;}
+ finally{if(e===epoch){busy=false;paintStores();if(requestedStore){const id=requestedStore;requestedStore=null;chooseStore(id);}else if(unlocked&&!locking&&!switching)syncOther();}}
 }
 
 // Shared private evidence panel (file chooser is native on Android).
@@ -374,15 +398,16 @@ upload.onclick=async()=>{
 refreshFiles.onclick=listFiles;
 window.sicorpEvidenceResult=(ok,message)=>{if(session){evidenceStatus(message);if(ok)listFiles();}};
 
-persist=function(){
- if(!unlocked||locking||(idleDeadline&&idleNow()>=idleDeadline)){checkIdle();rollbackLocal();notify('Inicia sesión para guardar.');return false;}
- if(!save()){rollbackLocal();notify('No se pudo guardar el historial.');return false;}
+persist=function(event){
+ if(!unlocked||locking||switching||(idleDeadline&&idleNow()>=idleDeadline)){checkIdle();rollbackLocal();notify('Inicia sesión para guardar.');return false;}
+ const previous=clone(meta);if(event&&event.kind==='registration'){const item={id:uuid(),sale_date:day,registered_at:new Date().toISOString(),units:event.units};meta.events=[...(meta.events||[]),item];meta.eventLog=mergeEvents(meta.eventLog||[],[item]);}
+ if(!save()){meta=previous;rollbackLocal();notify('No se pudo guardar el historial.');return false;}
  if(native){status('Guardado localmente · sincronización pendiente');setTimeout(sync,0);}
  else {status('Guardando copia local cifrada…');flushVault().then(()=>{if(unlocked){status('Copia local guardada · sincronización pendiente');sync();}}).catch(()=>notify('No se confirmó el guardado local. No cierres esta pestaña.'));}
  return true;
 };
 form.onsubmit=async ev=>{
- ev.preventDefault();if(enter.disabled)return;enter.disabled=true;msg.textContent='Verificando acceso…';const secret=pass.value;pass.value='';
+ ev.preventDefault();if(enter.disabled)return;enter.disabled=true;msg.textContent='Verificando acceso…';const secret=pass.value,enrollBio=bioSupported&&bioCheck.checked;pass.value='';bioCheck.checked=false;
  let existing,opened=null,online=null,mode,restoreDraft=null;
  try{
   existing=getVault();mode=native?'native':(trust.checked?'local':'session');
@@ -393,10 +418,12 @@ form.onsubmit=async ev=>{
   if(!online&&!opened)throw Error('El primer inicio de sesión requiere internet.');
   if(online)acceptSession(online,opened?.data.owner);
   else{owner=opened.data.owner;refreshToken=opened.data.refreshToken;session=null;sessionUntil=0;}
-  if(native){const previous=readNative();if(previous.meta.owner&&previous.meta.owner!==owner)throw Error('El historial local pertenece a otra cuenta.');records=previous.records;meta=previous.meta;}
-  else if(opened){records=canonical(opened.data.records||{});meta=validMeta(opened.data.meta||{});if(meta.owner&&meta.owner!==owner)throw Error('La copia pertenece a otra cuenta.');}
-  else{records={};meta={base:null,pending:null,owner:null};}
-  if(opened){vaultKey=opened.key;vaultSalt=opened.salt;}
+  resetStores();
+ if(native){stores.deprati=readNative();stores.pycca=readNative('pycca');}
+ else if(opened){stores.deprati=readStore(opened.data);stores.pycca=readStore(opened.data.pycca);}
+ for(const state of Object.values(stores))if(state.meta.owner&&state.meta.owner!==owner)throw Error('El historial local pertenece a otra cuenta.');
+ loadStore(opened?.data.draft?.store==='pycca'?'pycca':'deprati');
+ if(opened){vaultKey=opened.key;vaultSalt=opened.salt;}
   else{vaultSalt=random(16);vaultKey=await derive(secret,vaultSalt);}
   if(!vaultKey)throw Error('No se pudo proteger la sesión local.');
   restoreDraft=opened?.data.draft||null;savedDraft=null;
@@ -404,16 +431,128 @@ form.onsubmit=async ev=>{
   if(!save()||!queueVault())throw Error('No se pudo guardar la copia de la cuenta.');
   await flushVault();
   if(!native&&existing.store&&existing.store!==mode)clearVault(existing.store);
-  login.close();security.hidden=false;idlePreference.hidden=false;resetIdle();render();if(restoreDraft)window.sicorpRestoreDraft?.(restoreDraft);syncButton.textContent='Sincronizar';logoutButton.textContent='Bloquear sesión';logoutButton.hidden=false;evidence.hidden=!session;
+  login.close();security.hidden=false;idlePreference.hidden=false;resetIdle();render();if(restoreDraft)window.sicorpRestoreDraft?.(restoreDraft);else showStores();syncButton.textContent='Sincronizar';logoutButton.textContent='Bloquear sesión';logoutButton.hidden=false;evidence.hidden=!session;
   status(session?'Cuenta conectada · sincronizando…':'Sin conexión · datos locales protegidos');
-  sync();if(session)listFiles();
+  sync();if(session)listFiles();if(enrollBio&&unlocked){Native.biometricEnroll(secret);}
  }catch(e){
-  stopIdle();savedDraft=null;security.hidden=true;unlocked=false;session=null;sessionUntil=0;refreshToken=null;owner=null;vaultKey=null;vaultSalt=null;vaultStore=null;records={};last={};meta={base:null,pending:null,owner:null};freeBrowserLock();render();
+  stopIdle();savedDraft=null;security.hidden=true;unlocked=false;session=null;sessionUntil=0;refreshToken=null;owner=null;vaultKey=null;vaultSalt=null;vaultStore=null;records={};last={};meta={base:null,pending:null,owner:null};resetStores();freeBrowserLock();render();
   msg.textContent=e?.message?.startsWith('Clave incorrecta')||e?.message?.startsWith('Cierra')||e?.message?.includes('copia')||e?.message?.includes('cuenta')?e.message:'No se pudo acceder. Verifica tu clave e internet. El primer acceso requiere conexión.';
  }finally{enter.disabled=false;}
 };
 syncButton.onclick=async()=>{if(locking)return;if(!unlocked){showLogin();return;}if(!refreshToken&&!session){await endSession(false);return;}conflict=false;sync();};
 logoutButton.onclick=()=>endSession(false);
 setInterval(()=>{if(unlocked&&!conflict)sync();},12000);window.addEventListener('online',()=>{if(unlocked)sync();});window.addEventListener('offline',()=>{if(unlocked)status('Sin conexión · guardado local activo');});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&unlocked&&!locking)sync();});
+
+
+ const hoursPath=id=>'/rest/v1/sicorp_registration_events?select=id,registered_at,sale_date,units&store=eq.'+id+'&order=registered_at.desc&limit=250';
+ async function commitStore(id,p){const args={p_expected:p.expected,p_records:p.records,p_request:p.id};return p.events?.length?request('/rest/v1/rpc/sicorp_sync_with_events','POST',{...args,p_store:id,p_events:p.events}):request(id==='pycca'?'/rest/v1/rpc/sicorp_pycca_sync_commit':'/rest/v1/rpc/sicorp_sync_commit','POST',args);}
+ function removeSent(m,p){const ids=new Set((p.events||[]).map(x=>x.id));m.events=(m.events||[]).filter(x=>!ids.has(x.id));}
+ async function fetchHours(id,m,e){
+   try{const rows=eventList(await request(hoursPath(id)));if(e!==epoch||!unlocked||m!==meta||id!==store)return;const next=mergeEvents(rows,m.events||[]);
+     if(JSON.stringify(next)!==JSON.stringify(m.eventLog||[])){const old=m.eventLog;m.eventLog=next;if(!save())m.eventLog=old;paintAnalytics();}
+   }catch{/* Aggregate sales remain available if the optional time feed fails. */}
+ }
+
+
+ // Synchronize the inactive store without replacing the active UI's records.
+ const historyPath=id=>'/rest/v1/'+(id==='pycca'?'sicorp_pycca_history':'sicorp_history')+'?select=revision,records';
+ async function saveOther(id,s,e){
+   if(e!==epoch||!unlocked||locking)return false;
+   const prev=stores[id];stores[id]=clone(s);
+   if(native){const ok=id==='pycca'?Native.cloudPyccaSave(JSON.stringify(s.records),JSON.stringify(s.meta)):Native.cloudSave(JSON.stringify(s.records),JSON.stringify(s.meta));if(!ok){stores[id]=prev;return false;}}
+   else{try{if(!queueVault())throw Error();await flushVault();}catch{if(e===epoch)stores[id]=prev;return false;}}
+   return e===epoch&&!locking;
+ }
+ async function syncOther(){
+   if(!unlocked||locking||busy||switching||!session||(!native&&navigator.onLine===false))return;
+   const id=store==='deprati'?'pycca':'deprati',e=epoch,s=clone(stores[id]),m=s.meta;busy=true;
+   try{
+     const alive=()=>e===epoch&&unlocked&&!locking;
+     if(!m.pending){const rows=await request(historyPath(id));if(!alive())return;
+       if(!Array.isArray(rows)||rows.length>1)throw Error('Historial inválido');
+       const remote=rows.length?{revision:Number(rows[0].revision),records:canonical(rows[0].records)}:{revision:0,records:{}};
+       if(!Number.isSafeInteger(remote.revision)||remote.revision<0)throw Error('Revisión inválida');
+       if(!m.base||m.base.revision!==remote.revision){
+         const result=!m.base&&(empty(s.records)||equal(s.records,remote.records))?{records:remote.records,conflicts:[]}:merge(m.base?.records||{},s.records,remote.records,!m.base);
+         if(result.conflicts.length){storeWarnings[id]='Revisar conflicto al entrar';return;}
+         s.records=result.records;m.base=remote;m.owner=owner;
+         if(!await saveOther(id,s,e))return;
+       }
+       if(!equal(s.records,m.base.records)||m.events?.length){m.pending={id:uuid(),expected:m.base.revision,records:canonical(s.records),events:(m.events||[]).slice(0,100)};if(!await saveOther(id,s,e))return;}
+     }
+     if(m.pending){const p=clone(m.pending),res=await commitStore(id,p);if(!alive())return;
+       if(res.applied===true){m.base={revision:Number(res.revision),records:p.records};m.pending=null;removeSent(m,p);if(!await saveOther(id,s,e))return;}
+       else if(res.applied===false){const remote={revision:Number(res.revision),records:canonical(res.records)},result=merge(m.base?.records||{},s.records,remote.records,!m.base);if(result.conflicts.length){storeWarnings[id]='Revisar conflicto al entrar';return;}m.base=remote;m.pending=null;s.records=result.records;if(!await saveOther(id,s,e))return;}
+       else throw Error('Respuesta inválida');
+     }
+     try{const rows=eventList(await request(hoursPath(id)));if(!alive())return;const next=mergeEvents(rows,m.events||[]);if(JSON.stringify(next)!==JSON.stringify(m.eventLog||[])){m.eventLog=next;await saveOther(id,s,e);}}catch{}
+     if(alive())storeWarnings[id]='';
+   }catch{if(e===epoch)storeWarnings[id]='Nube pendiente; copia local conservada';}
+   finally{if(e===epoch){busy=false;paintStores();if(requestedStore){const wanted=requestedStore;requestedStore=null;chooseStore(wanted);}}}
+ }
+
+const storeDialog=element('dialog'),storeCards=element('div'),storeMessage=element('p');
+storeDialog.id='sicorp-store-selector';storeMessage.className='muted';storeDialog.append(element('h2','Seleccionar tienda'),element('p','Elige la tienda que vas a gestionar.'),storeCards,storeMessage);document.body.append(storeDialog);
+storeDialog.addEventListener('cancel',e=>e.preventDefault());
+const storeStyle=element('style');storeStyle.textContent='#sicorp-store-selector{width:min(520px,calc(100vw - 28px));background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:24px;padding:22px}#sicorp-store-selector::backdrop{background:var(--canvas);opacity:1}#sicorp-store-selector button{width:100%;text-align:left;display:grid;gap:6px;padding:16px;margin:10px 0;border:1px solid var(--line);background:var(--soft);color:var(--text);border-radius:16px}#sicorp-store-selector button strong{font-size:20px}#sicorp-store-selector button small{color:var(--muted)}html[data-sicorp-theme] .nav{position:fixed!important;inset:auto 0 0!important;z-index:100;isolation:isolate;transform:translateZ(0);pointer-events:auto}.nav button{touch-action:manipulation;pointer-events:auto;min-height:56px}main{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))!important}#toast{pointer-events:none}#sicorp-store-stats .store-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#sicorp-store-stats .store-metric{background:var(--soft);padding:12px;border-radius:12px;min-width:0}#sicorp-store-stats .store-metric strong{font-size:21px;display:block}';storeStyle.textContent+='#sicorp-store-selector{box-sizing:border-box;max-height:90dvh;overflow:auto;padding:24px}#sicorp-store-selector h2{font-size:26px;margin:0 0 8px}#sicorp-store-selector button{background:var(--surface);padding:16px;gap:12px}#sicorp-store-selector button:focus-visible{outline:2px solid currentColor;outline-offset:2px}#sicorp-store-selector .store-card-heading{display:flex;justify-content:space-between;align-items:center;gap:8px}#sicorp-store-selector .store-card-heading span{font-size:12px;color:var(--muted)}#sicorp-store-selector .store-card-metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}#sicorp-store-selector .store-card-metrics div{padding:10px;background:var(--soft);border-radius:12px}#sicorp-store-selector .store-card-metrics strong,#sicorp-store-selector .store-card-metrics small{display:block}';document.head.append(storeStyle);
+const storeButton=element('button');storeButton.id='sicorp-store-nav';storeButton.type='button';storeButton.append(element('b','▣'),document.createTextNode('Tiendas'));document.querySelector('.nav').prepend(storeButton);
+const analytics=element('section');analytics.id='sicorp-store-stats';analytics.className='card';$('history').prepend(analytics);
+ if(bioSupported){const box=element('section');box.className='card';box.append(element('h2','Acceso biométrico'),element('p','La huella o biometría permanece en Android. Puedes desactivar este acceso y volver a usar tu clave.'));
+  const remove=element('button','Desactivar biometría en este dispositivo');remove.type='button';remove.className='full';remove.onclick=()=>{if(unlocked&&confirm('¿Desactivar el acceso biométrico de este dispositivo?')){Native.biometricDisable();notify('Acceso biométrico desactivado.');}};box.append(remove);$('history').append(box);
+ }
+function statsFor(data){
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+ const p=Object.fromEntries(parts.map(x=>[x.type,x.value])),date=p.year+'-'+p.month+'-'+p.day,month=date.slice(0,7);
+ const entries=Object.entries(data).filter(([d])=>d.startsWith(month)),units=rs=>rs.reduce((n,x)=>n+x.q,0),counts=new Map();
+ for(const [,rs] of entries)for(const x of rs)counts.set(x.id,(counts.get(x.id)||0)+x.q);
+ const top=[...counts].sort((a,b)=>b[1]-a[1])[0];
+ return {today:units(data[date]||[]),month:entries.reduce((n,[,rs])=>n+units(rs),0),days:entries.filter(([,rs])=>rs.length).length,top:top?catalog.find(p=>p.id===top[0])?.name:null};
+}
+function stylo(t){return store==='pycca'?String(t).replace(/deconova/gi,'STYLO'):String(t);}
+function relabel(root){if(store!=='pycca'||!root)return;const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode())if(/deconova/i.test(n.nodeValue))n.nodeValue=stylo(n.nodeValue);}
+function paintAnalytics(){
+ const s=statsFor(records);analytics.replaceChildren(element('h2','Rendimiento mensual'));const grid=element('div');grid.className='store-grid';
+ for(const [v,l] of [[s.today,'Unidades hoy'],[s.month,'Unidades este mes'],[s.days,'Días con ventas'],[s.days?(s.month/s.days).toFixed(1):'0','Unidades por día activo']]){const item=element('div');item.className='store-metric';item.append(element('strong',String(v)),element('small',l));grid.append(item);}
+ analytics.append(grid,element('p',s.top?'Más vendido: '+stylo(s.top):'Sin ventas este mes.'));
+ const log=meta.eventLog||[],fmt=new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil',dateStyle:'short',timeStyle:'short'}),hourFmt=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Guayaquil',hour:'2-digit',hourCycle:'h23'});
+ analytics.append(element('h3','Horas de registro'));
+ if(log.length){const counts=new Map();for(const x of log){const h=hourFmt.format(new Date(x.registered_at));counts.set(h,(counts.get(h)||0)+1);}const top=[...counts].sort((a,b)=>b[1]-a[1])[0];analytics.append(element('p','Hora con más registros: '+top[0]+':00 ('+top[1]+' registros recientes)'));
+   for(const x of log.slice(0,8)){const line=element('p',fmt.format(new Date(x.registered_at))+' · '+x.units+' unidad'+(x.units===1?'':'es')+' · venta '+fmtDay(x.sale_date));line.className='muted';analytics.append(line);}
+ }else analytics.append(element('p','Aún no hay ventas con hora registrada.'));
+ const foot=element('p','Hora de registro en Ecuador, no necesariamente hora efectiva de venta. Hasta 250 registros recientes; no incluye horas de ventas antiguas ni convierte correcciones en nuevas ventas.');foot.className='muted';analytics.append(foot);
+}
+function paintStores(){
+ if(!unlocked||!storeDialog.open)return;
+ storeCards.replaceChildren();
+ for(const id of Object.keys(names)){
+  const data=id===store?records:stores[id].records,s=statsFor(data),known=(id===store?meta:stores[id].meta).base;
+  const btn=element('button');btn.type='button';btn.dataset.store=id;
+  const heading=element('div');heading.className='store-card-heading';heading.append(element('strong',names[id]),element('span',id===store?'Actual':'Abrir ›'));btn.append(heading);const metrics=element('div');metrics.className='store-card-metrics';for(const [value,label] of [[s.today,'Unidades hoy'],[s.month,'Este mes']]){const metric=element('div');metric.append(element('strong',known||!empty(data)?String(value):'…'),element('small',label));metrics.append(metric);}btn.append(metrics,element('small',storeWarnings[id]||(known?'Última copia disponible · actualización automática':'Nube por verificar')));
+  btn.disabled=switching;btn.onclick=()=>chooseStore(id);storeCards.append(btn);
+ }
+}
+function showStores(){if(!unlocked||locking||$('modal').open)return;storeMessage.textContent='';if(!storeDialog.open)storeDialog.showModal();paintStores();}
+storeButton.onclick=showStores;
+async function chooseStore(id){
+ if(!unlocked||locking||switching||!own(names,id))return;
+ if(id===store){requestedStore=null;storeDialog.close();return;}
+ if(busy){requestedStore=id;storeMessage.textContent='Abriendo '+names[id]+' al terminar la sincronización…';return;}
+ switching=true;const e=epoch;paintStores();
+ try{await flushVault();if(!unlocked||locking||e!==epoch)return;
+  capture();loadStore(id);conflict=false;storeWarnings[id]='';day=localDay();brand='TODAS';cat='Todas';$('search').value='';$('restoretext').value='';page('catalog');storeDialog.close();
+ }catch{storeMessage.textContent='No se confirmó la copia local. No se cambió de tienda.';}
+ finally{switching=false;paintStores();if(unlocked&&!locking&&e===epoch)sync();}
+}
+const previousReport=report;report=function(rows,mode=reportMode){return stylo(previousReport(rows,mode).replace(/^\*DEPRATI ROTONDA\*/,'*'+names[store]+'*'));};
+const previousCatalog=renderCatalog;renderCatalog=function(){const search=$('search'),original=search.value;if(store==='pycca')search.value=original.replace(/stylo/gi,'deconova');try{previousCatalog();}finally{search.value=original;}for(const node of [$('brands'),$('grid'),$('sicorp-frequent')])relabel(node);};
+$('search').oninput=renderCatalog;
+const previousSales=renderSales;renderSales=function(){previousSales();relabel($('stats'));relabel($('salelist'));};
+const previousVariant=updateVariant;updateVariant=function(){previousVariant();relabel($('modal'));};
+const previousOpen=open;open=function(p){previousOpen(p);if($('modal').open)relabel($('modal'));};
+const previousRender=render;render=function(){previousRender();document.querySelector('header h1').textContent=names[store];paintAnalytics();paintStores();};
+const originalRestore=$('restore').onclick;
+$('backup').onclick=()=>copy(JSON.stringify({version:2,store,records}));
+$('restore').onclick=()=>{const input=$('restoretext'),original=input.value;try{const data=JSON.parse(original);if(!((data.version===1&&store==='deprati')||(data.version===2&&data.store===store)))throw Error();input.value=JSON.stringify({version:1,records:data.records});originalRestore();}catch{notify('Respaldo inválido o de otra tienda.');}finally{input.value=original;}};
+
 status('Acceso privado');render();showLogin();
 })();
