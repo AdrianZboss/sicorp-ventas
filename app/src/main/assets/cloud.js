@@ -177,7 +177,17 @@ foot.className='login-foot';foot.append(element('span','🔒'),element('span','A
 const trust=element('input'),trustLabel=element('label',' Guardar copia cifrada en este dispositivo personal'),trustHelp=element('p','En equipos compartidos, no actives esta opción. Los cambios sin conexión se conservan en esta pestaña hasta sincronizar.');
 trust.type='checkbox';trust.id='sicorp-trusted-device';trustLabel.htmlFor=trust.id;trustLabel.prepend(trust);trustLabel.className='login-trust';trustHelp.className='login-message';trustLabel.hidden=trustHelp.hidden=native;
 try{trust.checked=!native&&getVault().store==='local';}catch{}
-form.append(top,mark,title,rule,welcome,msg,labelRow,pass,trustLabel,trustHelp,enter,local,foot);login.append(form);document.body.append(login);
+const bioSupported=native&&typeof Native.biometricAvailable==='function'&&Native.biometricAvailable();
+ const bioButton=element('button','Acceder con huella / biometría'),bioLabel=element('label'),bioCheck=element('input');
+ bioButton.type='button';bioButton.className='login-local';bioButton.hidden=true;bioCheck.type='checkbox';bioLabel.className='login-trust';bioLabel.append(bioCheck,document.createTextNode('Activar biometría en este dispositivo'));bioLabel.hidden=true;
+ let bioWaiting=false;
+ function refreshBio(){const ready=bioSupported&&Native.biometricEnabled();bioButton.hidden=!ready;bioLabel.hidden=!bioSupported||ready;bioCheck.checked=false;bioButton.disabled=false;bioWaiting=false;}
+ bioButton.onclick=()=>{if(!bioSupported||!login.open||enter.disabled||bioWaiting)return;bioWaiting=true;bioButton.disabled=true;msg.textContent='Verifica tu identidad en el dispositivo.';Native.biometricUnlock();};
+ window.sicorpBioResult=(kind,ok,value)=>{
+  if(kind==='unlock'){bioWaiting=false;bioButton.disabled=false;if(!login.open||enter.disabled)return;if(ok){pass.value=value;form.requestSubmit(enter);}else{refreshBio();msg.textContent=value||'Usa tu clave para continuar.';}}
+  else if(kind==='enroll'){if(unlocked)notify(ok?'Biometría activada en este dispositivo.':value||'No se activó la biometría.');}
+ };
+ form.append(top,mark,title,rule,welcome,msg,labelRow,pass,trustLabel,trustHelp,bioLabel,enter,bioButton,local,foot);login.append(form);document.body.append(login);
 login.addEventListener('cancel',e=>e.preventDefault());local.onclick=()=>{};
 function status(s){badge.textContent=s;}
 function save(){
@@ -192,7 +202,7 @@ function save(){
 function rollbackLocal(){records=clone(last);render();}
 function dirty(){return !!meta.pending||!!meta.events?.length||!meta.base||!equal(records,meta.base.records);}
 function pendingStores(){return Object.keys(names).some(id=>{const s=id===store?{records,meta}:stores[id];return !!s.meta.pending||!!s.meta.events?.length||(s.meta.base?!equal(s.records,s.meta.base.records):!empty(s.records));});}
-function showLogin(){if(storeDialog.open)storeDialog.close();
+function showLogin(){if(storeDialog.open)storeDialog.close();refreshBio();
  if(!login.open){pass.inputMode='numeric';keyboard.textContent='ABC';keyboard.setAttribute('aria-label','Cambiar a teclado completo');pass.value='';login.showModal();}else pass.value='';
 }
 // Idle policy applies equally to Android and every browser storage mode.
@@ -397,7 +407,7 @@ persist=function(event){
  return true;
 };
 form.onsubmit=async ev=>{
- ev.preventDefault();if(enter.disabled)return;enter.disabled=true;msg.textContent='Verificando acceso…';const secret=pass.value;pass.value='';
+ ev.preventDefault();if(enter.disabled)return;enter.disabled=true;msg.textContent='Verificando acceso…';const secret=pass.value,enrollBio=bioSupported&&bioCheck.checked;pass.value='';bioCheck.checked=false;
  let existing,opened=null,online=null,mode,restoreDraft=null;
  try{
   existing=getVault();mode=native?'native':(trust.checked?'local':'session');
@@ -423,7 +433,7 @@ form.onsubmit=async ev=>{
   if(!native&&existing.store&&existing.store!==mode)clearVault(existing.store);
   login.close();security.hidden=false;idlePreference.hidden=false;resetIdle();render();if(restoreDraft)window.sicorpRestoreDraft?.(restoreDraft);else showStores();syncButton.textContent='Sincronizar';logoutButton.textContent='Bloquear sesión';logoutButton.hidden=false;evidence.hidden=!session;
   status(session?'Cuenta conectada · sincronizando…':'Sin conexión · datos locales protegidos');
-  sync();if(session)listFiles();
+  sync();if(session)listFiles();if(enrollBio&&unlocked){Native.biometricEnroll(secret);}
  }catch(e){
   stopIdle();savedDraft=null;security.hidden=true;unlocked=false;session=null;sessionUntil=0;refreshToken=null;owner=null;vaultKey=null;vaultSalt=null;vaultStore=null;records={};last={};meta={base:null,pending:null,owner:null};resetStores();freeBrowserLock();render();
   msg.textContent=e?.message?.startsWith('Clave incorrecta')||e?.message?.startsWith('Cierra')||e?.message?.includes('copia')||e?.message?.includes('cuenta')?e.message:'No se pudo acceder. Verifica tu clave e internet. El primer acceso requiere conexión.';
@@ -449,6 +459,9 @@ storeDialog.addEventListener('cancel',e=>e.preventDefault());
 const storeStyle=element('style');storeStyle.textContent='#sicorp-store-selector{width:min(520px,calc(100vw - 28px));background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:24px;padding:22px}#sicorp-store-selector::backdrop{background:var(--canvas);opacity:1}#sicorp-store-selector button{width:100%;text-align:left;display:grid;gap:6px;padding:16px;margin:10px 0;border:1px solid var(--line);background:var(--soft);color:var(--text);border-radius:16px}#sicorp-store-selector button strong{font-size:20px}#sicorp-store-selector button small{color:var(--muted)}html[data-sicorp-theme] .nav{position:fixed!important;inset:auto 0 0!important;z-index:100;isolation:isolate;transform:translateZ(0);pointer-events:auto}.nav button{touch-action:manipulation;pointer-events:auto;min-height:56px}main{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))!important}#toast{pointer-events:none}#sicorp-store-stats .store-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#sicorp-store-stats .store-metric{background:var(--soft);padding:12px;border-radius:12px;min-width:0}#sicorp-store-stats .store-metric strong{font-size:21px;display:block}';document.head.append(storeStyle);
 const storeButton=element('button');storeButton.id='sicorp-store-nav';storeButton.type='button';storeButton.append(element('b','▣'),document.createTextNode('Tiendas'));document.querySelector('.nav').prepend(storeButton);
 const analytics=element('section');analytics.id='sicorp-store-stats';analytics.className='card';$('history').prepend(analytics);
+ if(bioSupported){const box=element('section');box.className='card';box.append(element('h2','Acceso biométrico'),element('p','La huella o biometría permanece en Android. Puedes desactivar este acceso y volver a usar tu clave.'));
+  const remove=element('button','Desactivar biometría en este dispositivo');remove.type='button';remove.className='full';remove.onclick=()=>{if(unlocked&&confirm('¿Desactivar el acceso biométrico de este dispositivo?')){Native.biometricDisable();notify('Acceso biométrico desactivado.');}};box.append(remove);$('history').append(box);
+ }
 function statsFor(data){
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
  const p=Object.fromEntries(parts.map(x=>[x.type,x.value])),date=p.year+'-'+p.month+'-'+p.day,month=date.slice(0,7);
