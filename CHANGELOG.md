@@ -2,6 +2,13 @@
 
 Registro técnico externo a la aplicación. Las versiones publicadas se verifican en [GitHub Releases](https://github.com/AdrianZboss/sicorp-ventas/releases). No se incluyen datos de ventas, credenciales ni información personal.
 
+## 2.4.2 — 2026-11-28
+
+- Añade el cierre de sesión directamente en el selector de tiendas para ambas cuentas.
+- Reutiliza el flujo de bloqueo seguro, respetando las ventas pendientes y las copias cifradas.
+- Prueba automatizada de salida desde el selector sin modificar la copia personal.
+- Código Android: 35.
+
 ## 2.4.1 — 2026-11-28
 
 - Aclara el error de contraseña local sin conexión y comprueba el bloqueo por inactividad antes de consultar como invitado.
