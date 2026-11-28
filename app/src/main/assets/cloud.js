@@ -45,9 +45,9 @@ let meta={base:null,pending:null,owner:null},session=null,epoch=0,busy=false,con
 let unlocked=false,locking=false,owner=null,refreshToken=null,sessionUntil=0, vaultKey=null,vaultSalt=null, vaultStore=null, vaultWrites=0,vaultFailed=false,vaultTail=Promise.resolve(),releaseBrowserLock=null;
 let savedDraft=null;
 const names={deprati:'DEPRATI ROTONDA',pycca:'PYCCA'},fresh=()=>({records:{},meta:{base:null,pending:null,owner:null}});
-let store='deprati',stores={deprati:fresh(),pycca:fresh()},switching=false,requestedStore=null;
+let store='deprati',stores={deprati:fresh(),pycca:fresh()},switching=false,requestedStore=null,storeWarnings={};
 function capture(){stores[store]={records:canonical(records),meta:clone(meta)};}
-function resetStores(){store='deprati';stores={deprati:fresh(),pycca:fresh()};switching=false;requestedStore=null;}
+function resetStores(){store='deprati';stores={deprati:fresh(),pycca:fresh()};switching=false;requestedStore=null;storeWarnings={};}
 function loadStore(id){store=id;records=clone(stores[id].records);meta=clone(stores[id].meta);meta.owner=owner;last=clone(records);}
 function eventList(v){
  if(v==null)return [];
@@ -362,7 +362,7 @@ async function sync(){
    status('Cambios combinados; sincronización pendiente');
   }else throw Error('Respuesta inesperada');
  }catch(err){if(e===epoch){if(err.code===401||err.code===400||err.code===403){session=null;sessionUntil=0;evidence.hidden=true;status('Acceso a nube pendiente · datos locales conservados');if(err.code!==401){refreshToken=null;syncButton.textContent='Renovar acceso';}}else status('Sin conexión o sincronización pendiente · datos locales conservados');}}
- finally{if(e===epoch){busy=false;paintStores();if(requestedStore){const id=requestedStore;requestedStore=null;chooseStore(id);}}}
+ finally{if(e===epoch){busy=false;paintStores();if(requestedStore){const id=requestedStore;requestedStore=null;chooseStore(id);}else if(unlocked&&!locking&&!switching)syncOther();}}
 }
 
 // Shared private evidence panel (file chooser is native on Android).
@@ -453,6 +453,44 @@ setInterval(()=>{if(unlocked&&!conflict)sync();},12000);window.addEventListener(
    }catch{/* Aggregate sales remain available if the optional time feed fails. */}
  }
 
+
+ // Synchronize the inactive store without replacing the active UI's records.
+ const historyPath=id=>'/rest/v1/'+(id==='pycca'?'sicorp_pycca_history':'sicorp_history')+'?select=revision,records';
+ async function saveOther(id,s,e){
+   if(e!==epoch||!unlocked||locking)return false;
+   const prev=stores[id];stores[id]=clone(s);
+   if(native){const ok=id==='pycca'?Native.cloudPyccaSave(JSON.stringify(s.records),JSON.stringify(s.meta)):Native.cloudSave(JSON.stringify(s.records),JSON.stringify(s.meta));if(!ok){stores[id]=prev;return false;}}
+   else{try{if(!queueVault())throw Error();await flushVault();}catch{if(e===epoch)stores[id]=prev;return false;}}
+   return e===epoch&&!locking;
+ }
+ async function syncOther(){
+   if(!unlocked||locking||busy||switching||!session||(!native&&navigator.onLine===false))return;
+   const id=store==='deprati'?'pycca':'deprati',e=epoch,s=clone(stores[id]),m=s.meta;busy=true;
+   try{
+     const alive=()=>e===epoch&&unlocked&&!locking;
+     if(!m.pending){const rows=await request(historyPath(id));if(!alive())return;
+       if(!Array.isArray(rows)||rows.length>1)throw Error('Historial inválido');
+       const remote=rows.length?{revision:Number(rows[0].revision),records:canonical(rows[0].records)}:{revision:0,records:{}};
+       if(!Number.isSafeInteger(remote.revision)||remote.revision<0)throw Error('Revisión inválida');
+       if(!m.base||m.base.revision!==remote.revision){
+         const result=!m.base&&(empty(s.records)||equal(s.records,remote.records))?{records:remote.records,conflicts:[]}:merge(m.base?.records||{},s.records,remote.records,!m.base);
+         if(result.conflicts.length){storeWarnings[id]='Revisar conflicto al entrar';return;}
+         s.records=result.records;m.base=remote;m.owner=owner;
+         if(!await saveOther(id,s,e))return;
+       }
+       if(!equal(s.records,m.base.records)||m.events?.length){m.pending={id:uuid(),expected:m.base.revision,records:canonical(s.records),events:(m.events||[]).slice(0,100)};if(!await saveOther(id,s,e))return;}
+     }
+     if(m.pending){const p=clone(m.pending),res=await commitStore(id,p);if(!alive())return;
+       if(res.applied===true){m.base={revision:Number(res.revision),records:p.records};m.pending=null;removeSent(m,p);if(!await saveOther(id,s,e))return;}
+       else if(res.applied===false){const remote={revision:Number(res.revision),records:canonical(res.records)},result=merge(m.base?.records||{},s.records,remote.records,!m.base);if(result.conflicts.length){storeWarnings[id]='Revisar conflicto al entrar';return;}m.base=remote;m.pending=null;s.records=result.records;if(!await saveOther(id,s,e))return;}
+       else throw Error('Respuesta inválida');
+     }
+     try{const rows=eventList(await request(hoursPath(id)));if(!alive())return;const next=mergeEvents(rows,m.events||[]);if(JSON.stringify(next)!==JSON.stringify(m.eventLog||[])){m.eventLog=next;await saveOther(id,s,e);}}catch{}
+     if(alive())storeWarnings[id]='';
+   }catch{if(e===epoch)storeWarnings[id]='Nube pendiente; copia local conservada';}
+   finally{if(e===epoch){busy=false;paintStores();if(requestedStore){const wanted=requestedStore;requestedStore=null;chooseStore(wanted);}}}
+ }
+
 const storeDialog=element('dialog'),storeCards=element('div'),storeMessage=element('p');
 storeDialog.id='sicorp-store-selector';storeMessage.className='muted';storeDialog.append(element('h2','Seleccionar tienda'),element('p','Elige la tienda que vas a gestionar.'),storeCards,storeMessage);document.body.append(storeDialog);
 storeDialog.addEventListener('cancel',e=>e.preventDefault());
@@ -489,7 +527,7 @@ function paintStores(){
  for(const id of Object.keys(names)){
   const data=id===store?records:stores[id].records,s=statsFor(data),known=(id===store?meta:stores[id].meta).base;
   const btn=element('button');btn.type='button';btn.dataset.store=id;
-  btn.append(element('strong',names[id]),element('span',s.today+' hoy · '+s.month+' este mes'),element('small',known?'Última copia disponible; se actualiza al entrar':'Copia local · nube por verificar'));
+  btn.append(element('strong',names[id]),element('span',known||!empty(data)?s.today+' hoy · '+s.month+' este mes':'Consultando rendimiento…'),element('small',storeWarnings[id]||(known?'Última copia disponible · actualización automática':'Nube por verificar')));
   btn.disabled=switching;btn.onclick=()=>chooseStore(id);storeCards.append(btn);
  }
 }
@@ -501,7 +539,7 @@ async function chooseStore(id){
  if(busy){requestedStore=id;storeMessage.textContent='Abriendo '+names[id]+' al terminar la sincronización…';return;}
  switching=true;const e=epoch;paintStores();
  try{await flushVault();if(!unlocked||locking||e!==epoch)return;
-  capture();loadStore(id);conflict=false;day=localDay();brand='TODAS';cat='Todas';$('search').value='';$('restoretext').value='';page('catalog');storeDialog.close();
+  capture();loadStore(id);conflict=false;storeWarnings[id]='';day=localDay();brand='TODAS';cat='Todas';$('search').value='';$('restoretext').value='';page('catalog');storeDialog.close();
  }catch{storeMessage.textContent='No se confirmó la copia local. No se cambió de tienda.';}
  finally{switching=false;paintStores();if(unlocked&&!locking&&e===epoch)sync();}
 }
