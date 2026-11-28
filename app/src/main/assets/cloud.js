@@ -442,6 +442,12 @@ form.onsubmit=async ev=>{
    if(opened.data.owner!==commercialWorkspace(online))throw Error('La copia local pertenece a otro espacio.');
    rekey=true;
   }
+  // A recreated personal account has a new Auth ID, even if its password is unchanged.
+  // Transfer only after decrypting the existing vault and verifying the same server-authorized workspace.
+  if(online&&opened&&!rekey&&(opened.data.accountId||opened.data.owner)!==online.user.id&&personal&&online.user.app_metadata?.sicorp_commercial===true&&opened.data.owner===commercialWorkspace(online)){
+   if(!confirm('La cuenta personal tiene un identificador nuevo. ¿Conservar y vincular la copia local a esta cuenta?'))throw Error('Cambio de cuenta cancelado; se conserva la copia.');
+   rekey=true;
+  }
   if(online)acceptSession(online,opened?.data.owner,rekey?null:opened&&(opened.data.accountId||opened.data.owner));
   else{owner=opened.data.owner;accountId=opened.data.accountId||owner;refreshToken=opened.data.refreshToken;session=null;sessionUntil=0;}
   resetStores();
@@ -462,7 +468,7 @@ form.onsubmit=async ev=>{
   sync();if(session)listFiles();if(rekey&&bioSupported)Native.biometricDisable();if(enrollBio&&unlocked&&!rekey){Native.biometricEnroll(secret);}
  }catch(e){
   stopIdle();savedDraft=null;security.hidden=true;unlocked=false;session=null;sessionUntil=0;refreshToken=null;owner=null;accountId=null;vaultKey=null;vaultSalt=null;vaultStore=null;records={};last={};meta={base:null,pending:null,owner:null};resetStores();freeBrowserLock();render();
-  msg.textContent=e?.message?.startsWith('Clave incorrecta')||e?.message?.startsWith('Cierra')||e?.message?.includes('copia')||e?.message?.includes('cuenta')?e.message:'No se pudo acceder. Verifica tu clave e internet. El primer acceso requiere conexión.';
+  msg.textContent=e?.code===400||e?.code===401?'Clave o tipo de cuenta incorrectos. Verifica la casilla de cuenta comercial y tu contraseña.':e?.code===429?'Demasiados intentos. Intenta nuevamente más tarde.':e?.message?.startsWith('Clave incorrecta')||e?.message?.startsWith('Cierra')||e?.message?.includes('copia')||e?.message?.includes('cuenta')?e.message:'No se pudo acceder. Verifica tu clave e internet. El primer acceso requiere conexión.';
  }finally{enter.disabled=false;}
 };
 syncButton.onclick=async()=>{if(locking)return;if(!unlocked){showLogin();return;}if(!refreshToken&&!session){await endSession(false);return;}conflict=false;sync();};
@@ -750,7 +756,7 @@ adminForm.onsubmit=async ev=>{
   adminTimer=setTimeout(closeAdmin,Math.min(300000,Math.max(1000,(Number(s.expires_in)||300)*1000-1000)));
  }catch(err){
   if(token)request('/auth/v1/logout?scope=local','POST',null,token).catch(()=>{});
-  if(e===adminEpoch){adminToken=null;adminBody.replaceChildren();adminBody.hidden=true;adminStatus.textContent='Acceso no disponible. Comprueba tu clave administrativa y la configuración del servidor.';}
+  if(e===adminEpoch){adminToken=null;adminBody.replaceChildren();adminBody.hidden=true;adminStatus.textContent=err?.code===400||err?.code===401?'Contraseña administrativa incorrecta. Usa la clave de Modo Admin.':err?.code===429?'Demasiados intentos. Intenta nuevamente más tarde.':'Acceso administrativo no disponible. Comprueba la conexión y los permisos.';}
  }finally{if(e===adminEpoch)adminSubmit.disabled=false;}
 };
 

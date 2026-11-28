@@ -2,6 +2,13 @@
 
 Registro técnico externo a la aplicación. Las versiones publicadas se verifican en [GitHub Releases](https://github.com/AdrianZboss/sicorp-ventas/releases). No se incluyen datos de ventas, credenciales ni información personal.
 
+## 2.3.1 — 2026-11-28
+
+- Mejor diagnóstico de contraseña incorrecta y límite de intentos de acceso comercial y administrativo.
+- Permite volver a vincular una copia local descifrada a una cuenta comercial recreada, previa confirmación y validación del mismo espacio autorizado.
+- Conserva la cuenta original, los datos comerciales y las restricciones de administración de solo lectura.
+- Código Android: 31.
+
 ## 2.3.0 — 2026-11-28
 
 - Cuenta comercial personal independiente, con acceso al mismo espacio de ventas y evidencias que la cuenta original.
