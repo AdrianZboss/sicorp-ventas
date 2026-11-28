@@ -1,7 +1,7 @@
 name: Verificar SICORP Cloud
 on:
   push:
-    branches: [main, sicorp-web-cloud, sicorp-offline-test, sicorp-report-test, sicorp-multi-tienda]
+    branches: [main, sicorp-web-cloud, sicorp-offline-test, sicorp-report-test, sicorp-multi-tienda, feature/admin-seguro]
     paths:
       - 'app/**'
       - 'web/**'
@@ -92,19 +92,27 @@ jobs:
           JS
           node tests/offline-account.cjs
       - uses: actions/setup-java@v5
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/feature/admin-seguro'
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v5
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/feature/admin-seguro'
         with:
           gradle-version: '8.9'
       - uses: android-actions/setup-android@v4.0.3
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/feature/admin-seguro'
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0"
       - name: Compilar sin publicar
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/feature/admin-seguro'
         run: |
           gradle --no-daemon :app:assembleRelease
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/feature/admin-seguro'
+        with:
+          name: SICORP-admin-preview-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
