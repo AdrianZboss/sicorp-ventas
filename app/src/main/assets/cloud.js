@@ -666,5 +666,66 @@ const originalRestore=$('restore').onclick;
 $('backup').onclick=()=>copy(JSON.stringify({version:2,store,records}));
 $('restore').onclick=()=>{const input=$('restoretext'),original=input.value;try{const data=JSON.parse(original);if(!((data.version===1&&store==='deprati')||(data.version===2&&data.store===store)))throw Error();input.value=JSON.stringify({version:1,records:data.records});originalRestore();}catch{notify('Respaldo inválido o de otra tienda.');}finally{input.value=original;}};
 
+
+/* Administrative console preview: independent online authentication, read-only business totals. */
+const adminEntry=element('button','Modo Admin');adminEntry.type='button';adminEntry.className='login-local';adminEntry.id='sicorp-admin-entry';
+const privacyNotice=element('p','Los registros de ventas y correcciones se conservan para la gestión comercial. No se añade seguimiento de ubicación ni de actividad personal.');privacyNotice.className='login-message';
+form.insertBefore(privacyNotice,foot);form.insertBefore(adminEntry,foot);
+const adminDialog=element('dialog');adminDialog.id='sicorp-admin-dialog';
+const adminTitle=element('h2','SICORP Admin');adminTitle.id='sicorp-admin-title';adminDialog.setAttribute('aria-labelledby',adminTitle.id);
+const adminForm=element('form'),adminLabel=element('label','Contraseña administrativa'),adminPass=element('input'),adminSubmit=element('button','Acceder al panel'),adminClose=element('button','Volver'),adminStatus=element('p'),adminBody=element('div');
+adminPass.id='sicorp-admin-key';adminLabel.htmlFor=adminPass.id;adminPass.type='password';adminPass.required=true;adminPass.autocomplete='current-password';adminPass.spellcheck=false;adminPass.autocapitalize='off';adminSubmit.type='submit';adminSubmit.className='full primary';adminClose.type='button';adminClose.className='full';adminStatus.setAttribute('role','status');adminBody.hidden=true;
+adminForm.append(adminLabel,adminPass,adminSubmit);adminDialog.append(adminTitle,element('p','Administración comercial de solo lectura. Requiere una cuenta administrativa independiente y conexión a Internet.'),adminForm,adminStatus,adminBody,adminClose);document.body.append(adminDialog);
+storeStyle.textContent+=`
+#sicorp-admin-dialog{box-sizing:border-box;width:min(620px,calc(100vw - 24px));max-height:90dvh;overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:20px;padding:22px}
+#sicorp-admin-dialog::backdrop{background:var(--canvas);opacity:.95}
+#sicorp-admin-dialog form{display:grid;gap:10px;margin:16px 0}
+#sicorp-admin-dialog input{box-sizing:border-box;width:100%;padding:12px;background:var(--soft);color:var(--text);border:1px solid var(--line);border-radius:12px}
+#sicorp-admin-dialog .admin-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:14px 0}
+#sicorp-admin-dialog .admin-metric{padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+#sicorp-admin-dialog .admin-metric strong{display:block;font-size:24px;margin:6px 0}
+`;
+let adminEpoch=0,adminToken=null,adminTimer=null;
+function clearAdmin(){
+ adminEpoch++;clearTimeout(adminTimer);adminTimer=null;
+ const token=adminToken;adminToken=null;adminPass.value='';adminBody.replaceChildren();adminBody.hidden=true;adminForm.hidden=false;adminSubmit.disabled=false;adminStatus.textContent='';
+ if(token)request('/auth/v1/logout?scope=local','POST',null,token).catch(()=>{});
+}
+function closeAdmin(){clearAdmin();if(adminDialog.open)adminDialog.close();}
+adminEntry.onclick=()=>{if(!login.open||unlocked||enter.disabled)return;clearAdmin();adminDialog.showModal();};
+adminClose.onclick=closeAdmin;
+adminDialog.addEventListener('cancel',ev=>{ev.preventDefault();closeAdmin();});
+adminDialog.addEventListener('close',clearAdmin);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&adminDialog.open)closeAdmin();});
+window.addEventListener('pagehide',closeAdmin);
+function paintAdmin(data){
+ const grid=element('div');grid.className='admin-summary';
+ for(const [id,rows] of data){
+  if(!Array.isArray(rows)||rows.length!==1)throw Error('Espacio comercial no disponible');
+  const row=rows[0],history=canonical(row.records),s=statsFor(history);
+  const card=element('section');card.className='admin-metric';card.append(element('h3',names[id]),element('strong',String(s.month)),element('p','Unidades este mes'),element('p','Unidades hoy: '+s.today),element('p','Revisión de nube: '+String(row.revision)));grid.append(card);
+ }
+ adminBody.replaceChildren(element('h3','Resumen de las tiendas'),grid,element('p','Consulta de solo lectura. La información no identifica quién abrió la aplicación.'),element('p','Plataforma actual: '+(native?'Android':'Web')));adminBody.hidden=false;
+}
+adminForm.onsubmit=async ev=>{
+ ev.preventDefault();if(adminSubmit.disabled||!adminDialog.open||unlocked)return;
+ adminSubmit.disabled=true;const e=++adminEpoch,secret=adminPass.value;adminPass.value='';adminStatus.textContent='Verificando credenciales…';
+ let token=null;
+ try{
+  const s=await request('/auth/v1/token?grant_type=password','POST',{email:'control@sicorp-ventas.example.com',password:secret},'');
+  token=s?.access_token||null;
+  if(e!==adminEpoch||!adminDialog.open)throw Error('Cancelado');
+  if(!token||s.user?.app_metadata?.sicorp_control!==true||s.user?.app_metadata?.sicorp_admin===true)throw Error('No autorizado');
+  adminToken=token;
+  const data=await Promise.all(['deprati','pycca'].map(async id=>[id,await request(historyPath(id),'GET',null,token)]));
+  if(e!==adminEpoch||!adminDialog.open)throw Error('Cancelado');
+  paintAdmin(data);adminForm.hidden=true;adminStatus.textContent='Acceso administrativo verificado · solo lectura';
+  adminTimer=setTimeout(closeAdmin,Math.min(300000,Math.max(1000,(Number(s.expires_in)||300)*1000-1000)));
+ }catch(err){
+  if(token)request('/auth/v1/logout?scope=local','POST',null,token).catch(()=>{});
+  if(e===adminEpoch){adminToken=null;adminBody.replaceChildren();adminBody.hidden=true;adminStatus.textContent='Acceso no disponible. Comprueba tu clave administrativa y la configuración del servidor.';}
+ }finally{if(e===adminEpoch)adminSubmit.disabled=false;}
+};
+
 status('Acceso privado');render();showLogin();
 })();
