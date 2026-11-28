@@ -44,13 +44,19 @@ function merge(b,l,r,initial){
 let meta={base:null,pending:null,owner:null},session=null,epoch=0,busy=false,conflict=false,callbacks=new Map(),seq=0,timer,expiry;
 let unlocked=false,locking=false,owner=null,refreshToken=null,sessionUntil=0, vaultKey=null,vaultSalt=null, vaultStore=null, vaultWrites=0,vaultFailed=false,vaultTail=Promise.resolve(),releaseBrowserLock=null;
 let savedDraft=null;
+const names={deprati:'DEPRATI ROTONDA',pycca:'PYCCA'},fresh=()=>({records:{},meta:{base:null,pending:null,owner:null}});
+let store='deprati',stores={deprati:fresh(),pycca:fresh()},switching=false;
+function capture(){stores[store]={records:canonical(records),meta:clone(meta)};}
+function resetStores(){store='deprati';stores={deprati:fresh(),pycca:fresh()};switching=false;}
+function loadStore(id){store=id;records=clone(stores[id].records);meta=clone(stores[id].meta);meta.owner=owner;last=clone(records);}
+function readStore(v){return v?{records:canonical(v.records||{}),meta:validMeta(v.meta||{})}:fresh();}
 const vaultName='sicorp.account.v3', encoder=new TextEncoder(),decoder=new TextDecoder();
 const b64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);};
 const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const random=n=>crypto.getRandomValues(new Uint8Array(n));
-function readNative(){
- const m=JSON.parse(Native.cloudMeta()||'{}');
- const r=canonical(JSON.parse(Native.read()||'{}'));
+function readNative(id='deprati'){
+ const m=JSON.parse((id==='pycca'?Native.cloudPyccaMeta():Native.cloudMeta())||'{}');
+ const r=canonical(JSON.parse((id==='pycca'?Native.cloudPyccaRead():Native.read())||'{}'));
  const v={base:null,pending:null,owner:m.owner||null};
  if(m.base){if(!Number.isSafeInteger(m.base.revision))throw Error('Revisión local inválida');v.base={revision:m.base.revision,records:canonical(m.base.records)};}
  if(m.pending)v.pending={...m.pending,records:canonical(m.pending.records)};
@@ -103,7 +109,7 @@ function freeBrowserLock(){if(releaseBrowserLock){releaseBrowserLock();releaseBr
 function queueVault(){
  if(!unlocked||!vaultKey||!vaultStore)return false;
  const key=vaultKey,salt=vaultSalt,mode=vaultStore;
- const value={owner,refreshToken,verifiedAt:Date.now(),draft:savedDraft,...(native?{}:{records:canonical(records),meta:clone(meta)})};
+ capture();const value={owner,refreshToken,verifiedAt:Date.now(),draft:savedDraft,...(native?{}:{records:stores.deprati.records,meta:stores.deprati.meta,pycca:stores.pycca})};
  vaultWrites++;
  vaultTail=vaultTail.catch(()=>{}).then(async()=>{const raw=await seal(key,salt,value);writeVault(raw,mode);vaultFailed=false;}).catch(err=>{vaultFailed=true;status('No se pudo guardar la copia local. Mantén abierta la aplicación.');throw err;}).finally(()=>{vaultWrites--;});
  vaultTail.catch(()=>{});return true;
@@ -171,14 +177,14 @@ function save(){
  try{
   if(!unlocked)return false;
   const v=canonical(records);meta.owner=owner;
-  if(native){if(!Native.cloudSave(JSON.stringify(v),JSON.stringify(meta)))throw Error('No se pudo guardar');}
+  if(native){const ok=store==='pycca'?Native.cloudPyccaSave(JSON.stringify(v),JSON.stringify(meta)):Native.cloudSave(JSON.stringify(v),JSON.stringify(meta));if(!ok)throw Error('No se pudo guardar');capture();}
   else if(!queueVault())throw Error('No se pudo preparar copia local');
-  last=clone(v);return true;
+  last=clone(v);paintStores();return true;
  }catch(e){return false;}
 }
 function rollbackLocal(){records=clone(last);render();}
 function dirty(){return !!meta.pending||!meta.base||!equal(records,meta.base.records);}
-function showLogin(){
+function showLogin(){if(storeDialog.open)storeDialog.close();
  if(!login.open){pass.inputMode='numeric';keyboard.textContent='ABC';keyboard.setAttribute('aria-label','Cambiar a teclado completo');pass.value='';login.showModal();}else pass.value='';
 }
 // Idle policy applies equally to Android and every browser storage mode.
@@ -248,7 +254,7 @@ if(!native&&window.parent!==window){try{window.parent.addEventListener('focus',r
 window.sicorpCheckIdle=returnCheck;
 async function endSession(automatic){
  if(!unlocked||locking)return;
- const draft=window.sicorpCaptureDraft?.()||null;
+ const draft=window.sicorpCaptureDraft?.()||null;if(draft)draft.store=store;
  const pending=dirty()&&(!meta.base||!empty(records)||meta.pending),old=session;
  if(!automatic&&pending&&!confirm('Hay cambios pendientes. Se conservarán en este dispositivo'+(!native&&vaultStore==='session'?' mientras esta pestaña siga abierta':'')+'. ¿Bloquear el acceso?'))return;
  if(automatic)coverIdle();
@@ -260,7 +266,7 @@ async function endSession(automatic){
  const mode=vaultStore;
  if(!native&&mode==='session'&&!pending&&!draft){try{clearVault(mode);}catch{}if(old)request('/auth/v1/logout?scope=local','POST',null,old.access_token).catch(()=>{});}
  stopIdle();savedDraft=null;security.hidden=true;keep.disabled=lockNow.disabled=false;
- unlocked=false;locking=false;logoutButton.disabled=false;session=null;refreshToken=null;sessionUntil=0;owner=null;vaultKey=null;vaultSalt=null;vaultStore=null;vaultFailed=false;records={};last={};meta={base:null,pending:null,owner:null};conflict=false;
+ unlocked=false;locking=false;logoutButton.disabled=false;session=null;refreshToken=null;sessionUntil=0;owner=null;vaultKey=null;vaultSalt=null;vaultStore=null;vaultFailed=false;records={};last={};meta={base:null,pending:null,owner:null};resetStores();conflict=false;
  if($('modal')?.open)$('modal').close();$('restoretext').value='';render();
  evidence.hidden=true;fileList.replaceChildren();file.value='';syncButton.textContent='Iniciar sesión';logoutButton.hidden=true;status('Acceso privado');freeBrowserLock();showLogin();msg.textContent=automatic?'Sesión bloqueada por seguridad. Introduce tu clave para continuar.':'Introduce tu clave para acceder a tu cuenta.';
 }
@@ -289,7 +295,7 @@ async function ensureSession(e){
  acceptSession(s,owner);if(!queueVault())throw Error('No se pudo guardar la sesión renovada');await flushVault();
  evidence.hidden=false;return true;
 }
-async function pull(){const rows=await request('/rest/v1/sicorp_history?select=revision,records');if(!Array.isArray(rows)||rows.length>1)throw Error('Respuesta de historial inválida');return rows.length?{revision:Number(rows[0].revision),records:canonical(rows[0].records)}:{revision:0,records:{}};}
+async function pull(){const rows=await request(store==='pycca'?'/rest/v1/sicorp_pycca_history?select=revision,records':'/rest/v1/sicorp_history?select=revision,records');if(!Array.isArray(rows)||rows.length>1)throw Error('Respuesta de historial inválida');return rows.length?{revision:Number(rows[0].revision),records:canonical(rows[0].records)}:{revision:0,records:{}};}
 function adopt(remote){
  if(!Number.isSafeInteger(remote.revision)||remote.revision<0)throw Error('Revisión inválida');
  const prevMeta=clone(meta),prev=clone(records);
@@ -306,7 +312,7 @@ function adopt(remote){
  if(!save()){meta=prevMeta;records=prev;throw Error('No se pudo guardar el historial');}render();return true;
 }
 async function sync(){
- if(!unlocked||locking||busy||conflict)return;
+ if(!unlocked||locking||busy||conflict||switching)return;
  if(idleDeadline&&idleNow()>=idleDeadline){checkIdle();return;}
  if(!native&&navigator.onLine===false){status('Sin conexión · ventas guardadas localmente');return;}
  busy=true;const e=epoch;status('Sincronizando…');
@@ -325,7 +331,7 @@ async function sync(){
   }
   await flushVault();if(e!==epoch||!unlocked)return;
   const p=clone(meta.pending);
-  const response=await request('/rest/v1/rpc/sicorp_sync_commit','POST',{p_expected:p.expected,p_records:p.records,p_request:p.id});
+  const response=await request(store==='pycca'?'/rest/v1/rpc/sicorp_pycca_sync_commit':'/rest/v1/rpc/sicorp_sync_commit','POST',{p_expected:p.expected,p_records:p.records,p_request:p.id});
   if(e!==epoch||!session)return;
   if(response.applied===true){
    meta.base={revision:Number(response.revision),records:p.records};meta.pending=null;
@@ -338,7 +344,7 @@ async function sync(){
    status('Cambios combinados; sincronización pendiente');
   }else throw Error('Respuesta inesperada');
  }catch(err){if(e===epoch){if(err.code===401||err.code===400||err.code===403){session=null;sessionUntil=0;evidence.hidden=true;status('Acceso a nube pendiente · datos locales conservados');if(err.code!==401){refreshToken=null;syncButton.textContent='Renovar acceso';}}else status('Sin conexión o sincronización pendiente · datos locales conservados');}}
- finally{if(e===epoch)busy=false;}
+ finally{if(e===epoch){busy=false;paintStores();}}
 }
 
 // Shared private evidence panel (file chooser is native on Android).
@@ -375,7 +381,7 @@ refreshFiles.onclick=listFiles;
 window.sicorpEvidenceResult=(ok,message)=>{if(session){evidenceStatus(message);if(ok)listFiles();}};
 
 persist=function(){
- if(!unlocked||locking||(idleDeadline&&idleNow()>=idleDeadline)){checkIdle();rollbackLocal();notify('Inicia sesión para guardar.');return false;}
+ if(!unlocked||locking||switching||(idleDeadline&&idleNow()>=idleDeadline)){checkIdle();rollbackLocal();notify('Inicia sesión para guardar.');return false;}
  if(!save()){rollbackLocal();notify('No se pudo guardar el historial.');return false;}
  if(native){status('Guardado localmente · sincronización pendiente');setTimeout(sync,0);}
  else {status('Guardando copia local cifrada…');flushVault().then(()=>{if(unlocked){status('Copia local guardada · sincronización pendiente');sync();}}).catch(()=>notify('No se confirmó el guardado local. No cierres esta pestaña.'));}
@@ -393,10 +399,12 @@ form.onsubmit=async ev=>{
   if(!online&&!opened)throw Error('El primer inicio de sesión requiere internet.');
   if(online)acceptSession(online,opened?.data.owner);
   else{owner=opened.data.owner;refreshToken=opened.data.refreshToken;session=null;sessionUntil=0;}
-  if(native){const previous=readNative();if(previous.meta.owner&&previous.meta.owner!==owner)throw Error('El historial local pertenece a otra cuenta.');records=previous.records;meta=previous.meta;}
-  else if(opened){records=canonical(opened.data.records||{});meta=validMeta(opened.data.meta||{});if(meta.owner&&meta.owner!==owner)throw Error('La copia pertenece a otra cuenta.');}
-  else{records={};meta={base:null,pending:null,owner:null};}
-  if(opened){vaultKey=opened.key;vaultSalt=opened.salt;}
+  resetStores();
+ if(native){stores.deprati=readNative();stores.pycca=readNative('pycca');}
+ else if(opened){stores.deprati=readStore(opened.data);stores.pycca=readStore(opened.data.pycca);}
+ for(const state of Object.values(stores))if(state.meta.owner&&state.meta.owner!==owner)throw Error('El historial local pertenece a otra cuenta.');
+ loadStore(opened?.data.draft?.store==='pycca'?'pycca':'deprati');
+ if(opened){vaultKey=opened.key;vaultSalt=opened.salt;}
   else{vaultSalt=random(16);vaultKey=await derive(secret,vaultSalt);}
   if(!vaultKey)throw Error('No se pudo proteger la sesión local.');
   restoreDraft=opened?.data.draft||null;savedDraft=null;
@@ -404,16 +412,71 @@ form.onsubmit=async ev=>{
   if(!save()||!queueVault())throw Error('No se pudo guardar la copia de la cuenta.');
   await flushVault();
   if(!native&&existing.store&&existing.store!==mode)clearVault(existing.store);
-  login.close();security.hidden=false;idlePreference.hidden=false;resetIdle();render();if(restoreDraft)window.sicorpRestoreDraft?.(restoreDraft);syncButton.textContent='Sincronizar';logoutButton.textContent='Bloquear sesión';logoutButton.hidden=false;evidence.hidden=!session;
+  login.close();security.hidden=false;idlePreference.hidden=false;resetIdle();render();if(restoreDraft)window.sicorpRestoreDraft?.(restoreDraft);else showStores();syncButton.textContent='Sincronizar';logoutButton.textContent='Bloquear sesión';logoutButton.hidden=false;evidence.hidden=!session;
   status(session?'Cuenta conectada · sincronizando…':'Sin conexión · datos locales protegidos');
   sync();if(session)listFiles();
  }catch(e){
-  stopIdle();savedDraft=null;security.hidden=true;unlocked=false;session=null;sessionUntil=0;refreshToken=null;owner=null;vaultKey=null;vaultSalt=null;vaultStore=null;records={};last={};meta={base:null,pending:null,owner:null};freeBrowserLock();render();
+  stopIdle();savedDraft=null;security.hidden=true;unlocked=false;session=null;sessionUntil=0;refreshToken=null;owner=null;vaultKey=null;vaultSalt=null;vaultStore=null;records={};last={};meta={base:null,pending:null,owner:null};resetStores();freeBrowserLock();render();
   msg.textContent=e?.message?.startsWith('Clave incorrecta')||e?.message?.startsWith('Cierra')||e?.message?.includes('copia')||e?.message?.includes('cuenta')?e.message:'No se pudo acceder. Verifica tu clave e internet. El primer acceso requiere conexión.';
  }finally{enter.disabled=false;}
 };
 syncButton.onclick=async()=>{if(locking)return;if(!unlocked){showLogin();return;}if(!refreshToken&&!session){await endSession(false);return;}conflict=false;sync();};
 logoutButton.onclick=()=>endSession(false);
 setInterval(()=>{if(unlocked&&!conflict)sync();},12000);window.addEventListener('online',()=>{if(unlocked)sync();});window.addEventListener('offline',()=>{if(unlocked)status('Sin conexión · guardado local activo');});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&unlocked&&!locking)sync();});
+
+const storeDialog=element('dialog'),storeCards=element('div'),storeMessage=element('p');
+storeDialog.id='sicorp-store-selector';storeMessage.className='muted';storeDialog.append(element('h2','Seleccionar tienda'),element('p','Elige la tienda que vas a gestionar.'),storeCards,storeMessage);document.body.append(storeDialog);
+storeDialog.addEventListener('cancel',e=>e.preventDefault());
+const storeStyle=element('style');storeStyle.textContent='#sicorp-store-selector{width:min(520px,calc(100vw - 28px));background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:24px;padding:22px}#sicorp-store-selector::backdrop{background:var(--canvas);opacity:1}#sicorp-store-selector button{width:100%;text-align:left;display:grid;gap:6px;padding:16px;margin:10px 0;border:1px solid var(--line);background:var(--soft);color:var(--text);border-radius:16px}#sicorp-store-selector button strong{font-size:20px}#sicorp-store-selector button small{color:var(--muted)}html[data-sicorp-theme] .nav{position:fixed!important;inset:auto 0 0!important;z-index:100;isolation:isolate;transform:translateZ(0);pointer-events:auto}.nav button{touch-action:manipulation;pointer-events:auto;min-height:56px}main{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))!important}#toast{pointer-events:none}#sicorp-store-stats .store-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#sicorp-store-stats .store-metric{background:var(--soft);padding:12px;border-radius:12px;min-width:0}#sicorp-store-stats .store-metric strong{font-size:21px;display:block}';document.head.append(storeStyle);
+const storeButton=element('button');storeButton.id='sicorp-store-nav';storeButton.type='button';storeButton.append(element('b','▣'),document.createTextNode('Tiendas'));document.querySelector('.nav').prepend(storeButton);
+const analytics=element('section');analytics.id='sicorp-store-stats';analytics.className='card';$('history').prepend(analytics);
+function statsFor(data){
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+ const p=Object.fromEntries(parts.map(x=>[x.type,x.value])),date=p.year+'-'+p.month+'-'+p.day,month=date.slice(0,7);
+ const entries=Object.entries(data).filter(([d])=>d.startsWith(month)),units=rs=>rs.reduce((n,x)=>n+x.q,0),counts=new Map();
+ for(const [,rs] of entries)for(const x of rs)counts.set(x.id,(counts.get(x.id)||0)+x.q);
+ const top=[...counts].sort((a,b)=>b[1]-a[1])[0];
+ return {today:units(data[date]||[]),month:entries.reduce((n,[,rs])=>n+units(rs),0),days:entries.filter(([,rs])=>rs.length).length,top:top?catalog.find(p=>p.id===top[0])?.name:null};
+}
+function stylo(t){return store==='pycca'?String(t).replace(/deconova/gi,'STYLO'):String(t);}
+function relabel(root){if(store!=='pycca'||!root)return;const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode())if(/deconova/i.test(n.nodeValue))n.nodeValue=stylo(n.nodeValue);}
+function paintAnalytics(){
+ const s=statsFor(records);analytics.replaceChildren(element('h2','Rendimiento mensual'));const grid=element('div');grid.className='store-grid';
+ for(const [v,l] of [[s.today,'Unidades hoy'],[s.month,'Unidades este mes'],[s.days,'Días con ventas'],[s.days?(s.month/s.days).toFixed(1):'0','Unidades por día activo']]){const item=element('div');item.className='store-metric';item.append(element('strong',String(v)),element('small',l));grid.append(item);}
+ const foot=element('p','Las ventas anteriores solo tienen fecha; no se conocen sus horas.');foot.className='muted';analytics.append(grid,element('p',s.top?'Más vendido: '+stylo(s.top):'Sin ventas este mes.'),foot);
+}
+function paintStores(){
+ if(!unlocked||!storeDialog.open)return;
+ storeCards.replaceChildren();
+ for(const id of Object.keys(names)){
+  const data=id===store?records:stores[id].records,s=statsFor(data),known=(id===store?meta:stores[id].meta).base;
+  const btn=element('button');btn.type='button';btn.dataset.store=id;
+  btn.append(element('strong',names[id]),element('span',s.today+' hoy · '+s.month+' este mes'),element('small',known?'Última copia disponible; se actualiza al entrar':'Copia local · nube por verificar'));
+  btn.disabled=switching;btn.onclick=()=>chooseStore(id);storeCards.append(btn);
+ }
+}
+function showStores(){if(!unlocked||locking||$('modal').open)return;storeMessage.textContent='';if(!storeDialog.open)storeDialog.showModal();paintStores();}
+storeButton.onclick=showStores;
+async function chooseStore(id){
+ if(!unlocked||locking||switching||!own(names,id))return;
+ if(id===store){storeDialog.close();return;}
+ if(busy){storeMessage.textContent='Sincronización en curso. Selecciona la tienda al terminar.';return;}
+ switching=true;const e=epoch;paintStores();
+ try{await flushVault();if(!unlocked||locking||e!==epoch)return;
+  capture();loadStore(id);conflict=false;day=localDay();brand='TODAS';cat='Todas';$('search').value='';$('restoretext').value='';page('catalog');storeDialog.close();
+ }catch{storeMessage.textContent='No se confirmó la copia local. No se cambió de tienda.';}
+ finally{switching=false;paintStores();if(unlocked&&!locking&&e===epoch)sync();}
+}
+const previousReport=report;report=function(rows,mode=reportMode){return stylo(previousReport(rows,mode).replace(/^\*DEPRATI ROTONDA\*/,'*'+names[store]+'*'));};
+const previousCatalog=renderCatalog;renderCatalog=function(){const search=$('search'),original=search.value;if(store==='pycca')search.value=original.replace(/stylo/gi,'deconova');try{previousCatalog();}finally{search.value=original;}for(const node of [$('brands'),$('grid'),$('sicorp-frequent')])relabel(node);};
+$('search').oninput=renderCatalog;
+const previousSales=renderSales;renderSales=function(){previousSales();relabel($('stats'));relabel($('salelist'));};
+const previousVariant=updateVariant;updateVariant=function(){previousVariant();relabel($('modal'));};
+const previousOpen=open;open=function(p){previousOpen(p);if($('modal').open)relabel($('modal'));};
+const previousRender=render;render=function(){previousRender();document.querySelector('header h1').textContent=names[store];paintAnalytics();paintStores();};
+const originalRestore=$('restore').onclick;
+$('backup').onclick=()=>copy(JSON.stringify({version:2,store,records}));
+$('restore').onclick=()=>{const input=$('restoretext'),original=input.value;try{const data=JSON.parse(original);if(!((data.version===1&&store==='deprati')||(data.version===2&&data.store===store)))throw Error();input.value=JSON.stringify({version:1,records:data.records});originalRestore();}catch{notify('Respaldo inválido o de otra tienda.');}finally{input.value=original;}};
+
 status('Acceso privado');render();showLogin();
 })();

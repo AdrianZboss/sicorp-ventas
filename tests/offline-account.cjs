@@ -5,13 +5,15 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  try{
   const ctx=await browser.newContext({viewport:{width:390,height:844}});
   const user={id:'4ffbb42a-a85e-4ace-94d0-78dba234deab',app_metadata:{sicorp_admin:true}};
-  let remote={},revision=0,commits=0;
+  let remote={},revision=0,commits=0,pycca={},pyccaRevision=0;
   const accepted=()=>({access_token:'mock-access',refresh_token:'mock-refresh',expires_in:3600,user});
   await ctx.route('https://jooxurfzxumbyjdcmzjs.supabase.co/**',async route=>{
    const req=route.request(),url=new URL(req.url()),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET, POST, OPTIONS','content-type':'application/json'};
    const send=(data,status=200)=>route.fulfill({status,headers,body:JSON.stringify(data)});
    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
    if(url.pathname==='/auth/v1/token'){if(url.searchParams.get('grant_type')==='password'&&req.postDataJSON().password!=='0123456789')return send({error:'invalid'},400);return send(accepted());}
+   if(url.pathname==='/rest/v1/sicorp_pycca_history')return send(pyccaRevision?[{revision:pyccaRevision,records:pycca}]:[]);
+   if(url.pathname==='/rest/v1/rpc/sicorp_pycca_sync_commit'){const p=req.postDataJSON();if(p.p_expected!==pyccaRevision)return send({applied:false,revision:pyccaRevision,records:pycca});pycca=p.p_records;pyccaRevision++;return send({applied:true,revision:pyccaRevision});}
    if(url.pathname==='/rest/v1/sicorp_history')return send(revision?[{revision,records:remote}]:[]);
    if(url.pathname==='/rest/v1/rpc/sicorp_sync_commit'){
     const p=req.postDataJSON();if(p.p_expected!==revision)return send({applied:false,revision,records:remote});
@@ -29,6 +31,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   await f.locator('#sicorp-trusted-device').check();
   await key.fill('0123456789');await login.getByRole('button',{name:'Iniciar sesión'}).click();
   await login.waitFor({state:'hidden'});
+  await f.locator('#sicorp-store-selector [data-store="deprati"]').click();
   await f.getByText('☁ Sincronizado',{exact:true}).waitFor();
   const inner=page.frames().find(x=>x.url().includes('/app/src/main/assets/index.html'));
   assert.ok(inner);
@@ -78,11 +81,22 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   await f.getByText(/Clave incorrecta para la copia local/).waitFor();
   await key.fill('0123456789');await login.getByRole('button',{name:'Iniciar sesión'}).click();
   await login.waitFor({state:'hidden'});
+  await f.locator('#sicorp-store-selector [data-store="deprati"]').click();
   const restored=page.frames().find(x=>x.url().includes('/app/src/main/assets/index.html'));
   assert.equal(await restored.evaluate(day=>records[day][0].q,selected.day),2);
   await ctx.setOffline(false);
   await f.getByText('☁ Sincronizado',{exact:true}).waitFor({timeout:40000});
   assert.equal(commits,1);assert.equal(remote[selected.day][0].q,2);
+ await f.locator('#sicorp-store-nav').click();await f.locator('#sicorp-store-selector [data-store="pycca"]').click();
+ await f.getByText('☁ Sincronizado',{exact:true}).waitFor();
+ assert.equal(await restored.evaluate(()=>Object.keys(records).length),0);
+ assert.equal(await f.locator('header h1').textContent(),'PYCCA');
+ await restored.evaluate(({id,day})=>{records[day]=[{id,v:0,q:3}];if(!persist())throw Error('PYCCA save failed');render();},selected);
+ await f.getByText('☁ Sincronizado',{exact:true}).waitFor();
+ assert.equal(pycca[selected.day][0].q,3);assert.equal(remote[selected.day][0].q,2);
+ assert.ok((await restored.evaluate(()=>report([{id:'37',v:0,q:1}],'compact'))).includes('STYLO'));
+ await f.locator('#sicorp-store-nav').click();await f.locator('#sicorp-store-selector [data-store="deprati"]').click();
+ await f.getByText('☁ Sincronizado',{exact:true}).waitFor();assert.equal(await restored.evaluate(day=>records[day][0].q,selected.day),2);
   assert.equal(await f.locator('#sicorp-idle-settings select').inputValue(),'5');
   const counter=f.locator('#sicorp-idle-chip'),remaining=f.locator('#sicorp-idle-remaining'),counterOption=f.locator('#sicorp-idle-preference input');
   assert.ok(await counter.isVisible());

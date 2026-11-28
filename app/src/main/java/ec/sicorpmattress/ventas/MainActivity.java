@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
  private static final String CLOUD_URL="https://jooxurfzxumbyjdcmzjs.supabase.co";
  private static final String CLOUD_KEY="sb_publishable_ZYRZ5ji-puffBS1P46VlWA_Z8pEstps";
  private boolean allowedCloud(String path,String method){
-  return ("POST".equals(method)&&("/auth/v1/token?grant_type=password".equals(path)||"/auth/v1/token?grant_type=refresh_token".equals(path)||"/auth/v1/logout?scope=local".equals(path)||"/rest/v1/rpc/sicorp_sync_commit".equals(path)||"/storage/v1/object/list/sicorp-evidence".equals(path)))||("GET".equals(method)&&"/rest/v1/sicorp_history?select=revision,records".equals(path));
+  return ("POST".equals(method)&&("/auth/v1/token?grant_type=password".equals(path)||"/auth/v1/token?grant_type=refresh_token".equals(path)||"/auth/v1/logout?scope=local".equals(path)||"/rest/v1/rpc/sicorp_sync_commit".equals(path)||"/rest/v1/rpc/sicorp_pycca_sync_commit".equals(path)||"/storage/v1/object/list/sicorp-evidence".equals(path)))||("GET".equals(method)&&("/rest/v1/sicorp_history?select=revision,records".equals(path)||"/rest/v1/sicorp_pycca_history?select=revision,records".equals(path)));
  }
  private void respondCloud(String id,int code,String body){runOnUiThread(()->{if(web!=null&&!isDestroyed()&&!isFinishing())web.evaluateJavascript("window.sicorpCloudReceive&&window.sicorpCloudReceive("+org.json.JSONObject.quote(id)+","+code+","+org.json.JSONObject.quote(body)+")",null);});}
  private void performCloud(String id,String path,String method,String token,String body){
@@ -130,6 +130,9 @@ public class MainActivity extends Activity {
    return encrypt?android.util.Base64.encodeToString(result,android.util.Base64.NO_WRAP):new String(result,java.nio.charset.StandardCharsets.UTF_8);
   }catch(Exception e){return "";}
  }
+ @JavascriptInterface public String cloudPyccaRead(){return getSharedPreferences("sales",MODE_PRIVATE).getString("pycca_records","{}");}
+ @JavascriptInterface public String cloudPyccaMeta(){return getSharedPreferences("sales",MODE_PRIVATE).getString("pycca_meta","{}");}
+ @JavascriptInterface public boolean cloudPyccaSave(String value,String meta){if(value==null||meta==null||value.length()>2200000||meta.length()>4600000)return false;return getSharedPreferences("sales",MODE_PRIVATE).edit().putString("pycca_records",value).putString("pycca_meta",meta).commit();}
  @JavascriptInterface public String cloudMeta(){return getSharedPreferences("sales",MODE_PRIVATE).getString("cloud_meta","{}");}
  @JavascriptInterface public boolean cloudSave(String value,String meta){
   if(value==null||meta==null||value.length()>2200000||meta.length()>4600000)return false;

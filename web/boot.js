@@ -2,6 +2,7 @@
 const f=document.getElementById('app'),loading=document.getElementById('loading');
 const revision=Date.now().toString(),asset=file=>{const url=new URL('../app/src/main/assets/'+file,location.href);url.searchParams.set('v',revision);return url.href;};
 let started=false;
+document.documentElement.style.overflow='hidden';document.body.style.overflow='hidden';f.style.cssText='position:fixed;inset:0;width:100%;height:100%;height:100dvh;border:0;display:block;visibility:hidden';
 async function boot(){
  if(started)return;
  const d=f.contentDocument;if(!d||!d.getElementById('grid'))return;
