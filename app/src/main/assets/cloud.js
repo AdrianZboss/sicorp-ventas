@@ -336,8 +336,8 @@ function acceptSession(s,expected,expectedAccount){
 }
 async function commercialLogin(secret){
  const loginWith=email=>request('/auth/v1/token?grant_type=password','POST',{email,password:secret},'');
- try{return await loginWith('personal@sicorp-ventas.example.com');}
- catch(e){if(e.code!==400&&e.code!==401)throw e;return loginWith(cfg.ownerEmail);}
+ try{return await loginWith(cfg.ownerEmail);}
+ catch(e){if(e.code!==400&&e.code!==401)throw e;return loginWith('personal@sicorp-ventas.example.com');}
 }
 async function ensureSession(e){
  if(session&&Date.now()<sessionUntil-60000)return true;
@@ -693,7 +693,7 @@ function makeDateControls(section,kind){
  const note=element('p');note.className='sale-date-note';input.onchange=()=>setSaleDate(input.value);
  box.append(heading,shortcuts,note);section.prepend(box);dateControls.push({input,todayBtn,yesterdayBtn,action,note,kind});
 }
-function refreshDateControls(){const today=ecuadorDate();for(const x of dateControls){x.input.max=today;x.input.value=day;x.todayBtn.setAttribute('aria-pressed',String(day===today));x.yesterdayBtn.setAttribute('aria-pressed',String(day===shiftDate(today,-1)));x.note.textContent=day===today?'Registrando o consultando ventas de hoy.':'Fecha seleccionada: '+fmtDay(day)+' · las ventas se guardan en ese día.';x.note.classList.toggle('past',day!==today);x.action.disabled=x.kind==='sales'&&(readOnly||!(records[day]||[]).length);if(x.kind==='catalog')x.action.textContent=readOnly?'Ver ventas ›':'Ver / corregir ventas ›';}}
+function refreshDateControls(){const today=ecuadorDate();for(const x of dateControls){x.input.max=today;x.input.value=day;x.todayBtn.setAttribute('aria-pressed',String(day===today));x.yesterdayBtn.setAttribute('aria-pressed',String(day===shiftDate(today,-1)));x.note.textContent=readOnly?'Consultando ventas del '+fmtDay(day)+'.':day===today?'Registrando o consultando ventas de hoy.':'Fecha seleccionada: '+fmtDay(day)+' · las ventas se guardan en ese día.';x.note.classList.toggle('past',day!==today);x.action.disabled=x.kind==='sales'&&(readOnly||!(records[day]||[]).length);if(x.kind==='catalog')x.action.textContent=readOnly?'Ver ventas ›':'Ver / corregir ventas ›';}}
 const moveDialog=element('dialog');moveDialog.id='sicorp-move-sale';const moveTitle=element('h2','Corregir fecha de venta');moveTitle.id='sicorp-move-title';moveDialog.setAttribute('aria-labelledby',moveTitle.id);
 const moveFrom=element('p'),moveProduct=element('select'),moveTo=element('input'),moveQty=element('input'),moveInfo=element('p'),moveConfirm=element('button','Trasladar unidades'),moveCancel=element('button','Cancelar');
 moveFrom.className='sale-date-note';moveInfo.setAttribute('role','status');moveInfo.className='sale-date-note';moveTo.type='date';moveTo.min='1900-01-01';moveQty.type='number';moveQty.inputMode='numeric';moveQty.min='1';moveQty.step='1';
@@ -727,10 +727,13 @@ storeStyle.textContent+=`
 const previousReport=report;report=function(rows,mode=reportMode){return stylo(previousReport(rows,mode).replace(/^\*DEPRATI ROTONDA\*/,'*'+names[store]+'*'));};
 const previousCatalog=renderCatalog;renderCatalog=function(){const search=$('search'),original=search.value;if(store==='pycca')search.value=original.replace(/stylo/gi,'deconova');try{previousCatalog();}finally{search.value=original;}for(const node of [$('brands'),$('grid'),$('sicorp-frequent')])relabel(node);};
 $('search').oninput=renderCatalog;
-const previousSales=renderSales;renderSales=function(){previousSales();relabel($('stats'));relabel($('salelist'));};
+const previousChange=change;change=function(...args){if(readOnly){notify('Cuenta invitada: solo lectura.');return;}return previousChange(...args);};
+const previousSales=renderSales;renderSales=function(){previousSales();relabel($('stats'));relabel($('salelist'));if(readOnly)for(const b of $('salelist').querySelectorAll('[data-change]'))b.remove();};
+document.addEventListener('click',ev=>{if(!readOnly)return;const target=ev.target.closest?.('button,input');if(target?.matches('[data-change],#add,#clear,#restore,#minus,#plus,.batch-stepper button,.batch-stepper input,#sicorp-modal-sale-date,#sicorp-move-confirm')){ev.preventDefault();ev.stopImmediatePropagation();}},true);
 const previousVariant=updateVariant;updateVariant=function(){previousVariant();relabel($('modal'));};
-const previousOpen=open;open=function(p){previousOpen(p);if($('modal').open){relabel($('modal'));if(readOnly&&$('add'))$('add').disabled=true;}};
-const previousRender=render;render=function(){previousRender();document.querySelector('header h1').textContent=names[store];paintAnalytics();paintStores();refreshDateControls();document.documentElement.classList.toggle('sicorp-readonly',readOnly);upload.hidden=readOnly;file.hidden=native||readOnly;welcomeSubtitle.textContent=readOnly?'Selecciona una tienda para consultar sus ventas y rendimiento. Acceso de solo lectura.':'Selecciona una tienda para consultar su rendimiento o registrar ventas.';};
+const previousOpen=open;open=function(p){previousOpen(p);if($('modal').open){relabel($('modal'));if(readOnly){$('add').disabled=true;for(const n of $('modal').querySelectorAll('.batch-stepper button,.batch-stepper input,#minus,#plus,#sicorp-modal-sale-date'))n.disabled=true;}}};
+const accountMode=element('p','Cuenta invitada · Solo lectura');accountMode.id='sicorp-account-mode';accountMode.hidden=true;accountMode.setAttribute('role','status');document.querySelector('header').append(accountMode);
+const previousRender=render;render=function(){previousRender();document.querySelector('header h1').textContent=names[store];paintAnalytics();paintStores();refreshDateControls();document.documentElement.classList.toggle('sicorp-readonly',readOnly);const catalogHeading=$('catalog').querySelector('h2');if(catalogHeading)catalogHeading.textContent=readOnly?'Consultar catálogo':'Registrar venta';accountMode.hidden=!readOnly;upload.hidden=readOnly;file.hidden=native||readOnly;welcomeSubtitle.textContent=readOnly?'Selecciona una tienda para consultar sus ventas y rendimiento. Acceso de solo lectura.':'Selecciona una tienda para consultar su rendimiento o registrar ventas.';};
 const originalRestore=$('restore').onclick;
 $('backup').onclick=()=>copy(JSON.stringify({version:2,store,records}));
 $('restore').onclick=()=>{if(readOnly){notify('Cuenta invitada: solo lectura.');return;}const input=$('restoretext'),original=input.value;try{const data=JSON.parse(original);if(!((data.version===1&&store==='deprati')||(data.version===2&&data.store===store)))throw Error();input.value=JSON.stringify({version:1,records:data.records});originalRestore();}catch{notify('Respaldo inválido o de otra tienda.');}finally{input.value=original;}};
@@ -753,7 +756,7 @@ storeStyle.textContent+=`
 #sicorp-admin-dialog input{box-sizing:border-box;width:100%;padding:12px;background:var(--soft);color:var(--text);border:1px solid var(--line);border-radius:12px}
 #sicorp-admin-dialog .admin-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:14px 0}
 #sicorp-admin-dialog .admin-metric{padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
-#sicorp-admin-dialog .admin-metric strong{display:block;font-size:24px;margin:6px 0}.admin-detail{display:grid;gap:12px;margin-top:12px}.sicorp-readonly #add,.sicorp-readonly #clear,.sicorp-readonly #restore,.sicorp-readonly #restoretext,.sicorp-readonly #sicorp-date-sales .sale-date-action{display:none!important}
+#sicorp-admin-dialog .admin-metric strong{display:block;font-size:24px;margin:6px 0}.admin-detail{display:grid;gap:12px;margin-top:12px}.sicorp-readonly #add,.sicorp-readonly #clear,.sicorp-readonly #restore,.sicorp-readonly #restoretext,.sicorp-readonly #sicorp-date-sales .sale-date-action,.sicorp-readonly [data-change],.sicorp-readonly .batch-stepper,.sicorp-readonly .batch-footer,.sicorp-readonly .batch-date-control,.sicorp-readonly .batch-hint,.sicorp-readonly #minus,.sicorp-readonly #plus,.sicorp-readonly #qty{display:none!important}.sicorp-readonly .batch-row{min-height:0!important}#sicorp-account-mode{margin:8px 0 0;padding:8px 12px;border-radius:8px;background:var(--surface);color:var(--text);font-weight:750;font-size:13px}#sicorp-account-mode[hidden]{display:none!important}
 `;
 let adminEpoch=0,adminToken=null,adminTimer=null;
 function clearAdmin(){

@@ -2,6 +2,14 @@
 
 Registro técnico externo a la aplicación. Las versiones publicadas se verifican en [GitHub Releases](https://github.com/AdrianZboss/sicorp-ventas/releases). No se incluyen datos de ventas, credenciales ni información personal.
 
+## 2.4.3 — 2026-11-28
+
+- Modo invitado explícito: oculta controles de cantidades, alta, edición, eliminación y restauración de ventas, conservando navegación y fichas de producto.
+- Bloquea acciones de modificación en la interfaz y mantiene las restricciones del servidor.
+- Prioriza la cuenta invitada si ambas credenciales coinciden.
+- Pruebas automatizadas de controles ocultos y permisos del invitado.
+- Código Android: 36.
+
 ## 2.4.2 — 2026-11-28
 
 - Añade el cierre de sesión directamente en el selector de tiendas para ambas cuentas.
