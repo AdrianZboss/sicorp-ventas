@@ -4,7 +4,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  const browser=await chromium.launch({headless:true});
  try{
   const ctx=await browser.newContext({viewport:{width:390,height:844}});
-  const user={id:'4ffbb42a-a85e-4ace-94d0-78dba234deab',app_metadata:{sicorp_admin:true}};
+  const user={id:'4ffbb42a-a85e-4ace-94d0-78dba234deab',app_metadata:{sicorp_commercial:true,sicorp_workspace:'bffbb42a-a85e-4ace-94d0-78dba234deab'}};
   let remote={},revision=0,commits=0,pycca={},pyccaRevision=0,events={deprati:[],pycca:[]};
   const accepted=()=>({access_token:'mock-access',refresh_token:'mock-refresh',expires_in:3600,user});
   await ctx.route('https://jooxurfzxumbyjdcmzjs.supabase.co/**',async route=>{

@@ -2,6 +2,14 @@
 
 Registro técnico externo a la aplicación. Las versiones publicadas se verifican en [GitHub Releases](https://github.com/AdrianZboss/sicorp-ventas/releases). No se incluyen datos de ventas, credenciales ni información personal.
 
+## 2.4.0 — 2026-11-28
+
+- Inicio de sesión comercial con una sola contraseña: intenta autenticación personal y, si la clave no corresponde, la cuenta invitada.
+- Invitada de solo lectura: servidor impide escritura y subida de evidencias; consulta temporal sin modificar la copia cifrada personal.
+- Cuenta personal mantiene registro, corrección, sincronización y datos locales.
+- Modo Admin ampliado con ventas por fecha, productos, totales históricos, revisiones y permisos. No se añade seguimiento personal.
+- Código Android: 33.
+
 ## 2.3.2 — 2026-11-28
 
 - Sustituye la confirmación nativa file:// por un diálogo integrado de transferencia de copia local.

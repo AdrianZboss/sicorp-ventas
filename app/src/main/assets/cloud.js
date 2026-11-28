@@ -43,7 +43,7 @@ function merge(b,l,r,initial){
 }
 let meta={base:null,pending:null,owner:null},session=null,epoch=0,busy=false,conflict=false,callbacks=new Map(),seq=0,timer,expiry;
 let unlocked=false,locking=false,owner=null,accountId=null,refreshToken=null,sessionUntil=0, vaultKey=null,vaultSalt=null, vaultStore=null, vaultWrites=0,vaultFailed=false,vaultTail=Promise.resolve(),releaseBrowserLock=null;
-let savedDraft=null;
+let savedDraft=null,readOnly=false;
 const names={deprati:'DEPRATI ROTONDA',pycca:'PYCCA'},fresh=()=>({records:{},meta:{base:null,pending:null,owner:null}});
 let store='deprati',stores={deprati:fresh(),pycca:fresh()},switching=false,requestedStore=null,storeWarnings={};
 function capture(){stores[store]={records:canonical(records),meta:clone(meta)};}
@@ -114,7 +114,7 @@ async function acquireBrowserLock(){
 }
 function freeBrowserLock(){if(releaseBrowserLock){releaseBrowserLock();releaseBrowserLock=null;}}
 function queueVault(){
- if(!unlocked||!vaultKey||!vaultStore)return false;
+ if(!unlocked||readOnly||!vaultKey||!vaultStore)return false;
  const key=vaultKey,salt=vaultSalt,mode=vaultStore;
  capture();const value={owner,accountId,refreshToken,verifiedAt:Date.now(),draft:savedDraft,...(native?{}:{records:stores.deprati.records,meta:stores.deprati.meta,pycca:stores.pycca})};
  vaultWrites++;
@@ -187,8 +187,7 @@ const bioSupported=native&&typeof Native.biometricAvailable==='function'&&Native
   if(kind==='unlock'){bioWaiting=false;bioButton.disabled=false;if(!login.open||enter.disabled)return;if(ok){pass.value=value;form.requestSubmit(enter);}else{refreshBio();msg.textContent=value||'Usa tu clave para continuar.';}}
   else if(kind==='enroll'){if(unlocked)notify(ok?'Biometría activada en este dispositivo.':value||'No se activó la biometría.');}
  };
- const personalChoice=element('input'),personalLabel=element('label',' Acceder con mi cuenta comercial personal');
-personalChoice.type='checkbox';personalChoice.id='sicorp-personal-choice';personalLabel.htmlFor=personalChoice.id;personalLabel.prepend(personalChoice);personalLabel.className='login-trust';
+ 
 const previousDialog=element('dialog'),previousForm=element('form'),previousTitle=element('h2','Conservar tus ventas'),previousHelp=element('p'),previousLabel=element('label','Clave anterior de este dispositivo'),previousPass=element('input'),previousStatus=element('p'),previousOk=element('button','Confirmar y continuar'),previousCancel=element('button','Cancelar');
 previousDialog.id='sicorp-rekey-dialog';previousTitle.id='sicorp-rekey-title';previousDialog.setAttribute('aria-labelledby',previousTitle.id);previousLabel.htmlFor='sicorp-previous-key';previousPass.id='sicorp-previous-key';previousPass.type='password';previousPass.autocomplete='off';previousPass.spellcheck=false;previousPass.autocapitalize='off';previousOk.type='submit';previousOk.className='full primary';previousCancel.type='button';previousCancel.className='full';previousStatus.setAttribute('role','status');
 previousForm.append(previousTitle,previousHelp,previousLabel,previousPass,previousStatus,previousOk,previousCancel);previousDialog.append(previousForm);document.body.append(previousDialog);
@@ -206,13 +205,13 @@ function askPreviousKey(raw,workspace,opened=null){
   previousCancel.onclick=()=>finish(null);previousDialog.oncancel=e=>{e.preventDefault();finish(null);};previousDialog.showModal();if(!opened)previousPass.focus();
  });
 }
-form.append(top,mark,title,rule,welcome,msg,labelRow,pass,personalLabel,trustLabel,trustHelp,bioLabel,enter,bioButton,local,foot);login.append(form);document.body.append(login);
+form.append(top,mark,title,rule,welcome,msg,labelRow,pass,trustLabel,trustHelp,bioLabel,enter,bioButton,local,foot);login.append(form);document.body.append(login);
 login.addEventListener('cancel',e=>e.preventDefault());local.onclick=()=>{};
 function status(s){badge.textContent=s;}
 function save(){
  try{
-  if(!unlocked)return false;
-  const v=canonical(records);meta.owner=owner;
+  if(!unlocked||readOnly)return false;
+ const v=canonical(records);meta.owner=owner;
   if(native){const ok=store==='pycca'?Native.cloudPyccaSave(JSON.stringify(v),JSON.stringify(meta)):Native.cloudSave(JSON.stringify(v),JSON.stringify(meta));if(!ok)throw Error('No se pudo guardar');capture();}
   else if(!queueVault())throw Error('No se pudo preparar copia local');
   last=clone(v);paintStores();return true;
@@ -291,6 +290,9 @@ if(!native&&window.parent!==window){try{window.parent.addEventListener('focus',r
 window.sicorpCheckIdle=returnCheck;
 async function endSession(automatic){
  if(!unlocked||locking)return;
+ if(readOnly){
+ const old=session;epoch++;busy=false;stopIdle();unlocked=false;locking=false;readOnly=false;session=null;refreshToken=null;sessionUntil=0;owner=null;accountId=null;records={};last={};meta={base:null,pending:null,owner:null};resetStores();security.hidden=true;evidence.hidden=true;fileList.replaceChildren();logoutButton.hidden=true;syncButton.textContent='Iniciar sesión';status('Acceso privado');freeBrowserLock();if($('modal')?.open)$('modal').close();if(privacy.open)privacy.close();if(idleDialog.open)idleDialog.close();render();showLogin();if(old)request('/auth/v1/logout?scope=local','POST',null,old.access_token).catch(()=>{});return;
+ }
  const draft=window.sicorpCaptureDraft?.()||null;if(draft)draft.store=store;
  const pending=pendingStores(),old=session;
  if(!automatic&&pending&&!confirm('Hay cambios pendientes. Se conservarán en este dispositivo'+(!native&&vaultStore==='session'?' mientras esta pestaña siga abierta':'')+'. ¿Bloquear el acceso?'))return;
@@ -303,7 +305,7 @@ async function endSession(automatic){
  const mode=vaultStore;
  if(!native&&mode==='session'&&!pending&&!draft){try{clearVault(mode);}catch{}if(old)request('/auth/v1/logout?scope=local','POST',null,old.access_token).catch(()=>{});}
  stopIdle();savedDraft=null;security.hidden=true;keep.disabled=lockNow.disabled=false;
- unlocked=false;locking=false;logoutButton.disabled=false;session=null;refreshToken=null;sessionUntil=0;owner=null;accountId=null;vaultKey=null;vaultSalt=null;vaultStore=null;vaultFailed=false;records={};last={};meta={base:null,pending:null,owner:null};resetStores();conflict=false;
+ unlocked=false;locking=false;logoutButton.disabled=false;session=null;refreshToken=null;sessionUntil=0;owner=null;accountId=null;readOnly=false;vaultKey=null;vaultSalt=null;vaultStore=null;vaultFailed=false;records={};last={};meta={base:null,pending:null,owner:null};resetStores();conflict=false;
  if($('modal')?.open)$('modal').close();$('restoretext').value='';render();
  evidence.hidden=true;fileList.replaceChildren();file.value='';syncButton.textContent='Iniciar sesión';logoutButton.hidden=true;status('Acceso privado');freeBrowserLock();showLogin();msg.textContent=automatic?'Sesión bloqueada por seguridad. Introduce tu clave para continuar.':'Introduce tu clave para acceder a tu cuenta.';
 }
@@ -330,17 +332,19 @@ function commercialWorkspace(s){
 function acceptSession(s,expected,expectedAccount){
  const workspace=commercialWorkspace(s);
  if((expected&&workspace!==expected)||(expectedAccount&&s.user.id!==expectedAccount))throw Error('Cuenta no autorizada');
- session=s;owner=workspace;accountId=s.user.id;refreshToken=s.refresh_token;sessionUntil=Date.now()+Math.max(1,Number(s.expires_in)||3600)*1000;
+ session=s;owner=workspace;accountId=s.user.id;readOnly=s.user.app_metadata?.sicorp_commercial!==true;refreshToken=s.refresh_token;sessionUntil=Date.now()+Math.max(1,Number(s.expires_in)||3600)*1000;
 }
-async function commercialLogin(secret,personal=false){
- return request('/auth/v1/token?grant_type=password','POST',{email:personal?'personal@sicorp-ventas.example.com':cfg.ownerEmail,password:secret},'');
+async function commercialLogin(secret){
+ const loginWith=email=>request('/auth/v1/token?grant_type=password','POST',{email,password:secret},'');
+ try{return await loginWith('personal@sicorp-ventas.example.com');}
+ catch(e){if(e.code!==400&&e.code!==401)throw e;return loginWith(cfg.ownerEmail);}
 }
 async function ensureSession(e){
  if(session&&Date.now()<sessionUntil-60000)return true;
  if(!refreshToken)throw Error('Conecta e inicia sesión para renovar el acceso');
  const s=await request('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:refreshToken},'');
  if(e!==epoch||!unlocked)return false;
- acceptSession(s,owner,accountId);if(!queueVault())throw Error('No se pudo guardar la sesión renovada');await flushVault();
+ acceptSession(s,owner,accountId);if(readOnly)return true;if(!queueVault())throw Error('No se pudo guardar la sesión renovada');await flushVault();
  evidence.hidden=false;return true;
 }
 async function pull(){const rows=await request(store==='pycca'?'/rest/v1/sicorp_pycca_history?select=revision,records':'/rest/v1/sicorp_history?select=revision,records');if(!Array.isArray(rows)||rows.length>1)throw Error('Respuesta de historial inválida');return rows.length?{revision:Number(rows[0].revision),records:canonical(rows[0].records)}:{revision:0,records:{}};}
@@ -361,6 +365,7 @@ function adopt(remote){
 }
 async function sync(){
  if(!unlocked||locking||busy||conflict||switching)return;
+ if(readOnly){await syncGuest();return;}
  if(idleDeadline&&idleNow()>=idleDeadline){checkIdle();return;}
  if(!native&&navigator.onLine===false){status('Sin conexión · ventas guardadas localmente');return;}
  busy=true;const e=epoch;status('Sincronizando…');
@@ -419,7 +424,7 @@ async function downloadEvidence(name,mime){
  const e=epoch;try{const r=await fetch(cfg.url+'/storage/v1/object/authenticated/sicorp-evidence/'+owner+'/'+encodeURIComponent(name),{headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+session.access_token},cache:'no-store',credentials:'omit'});if(!r.ok)throw Error();const blob=await r.blob();if(e!==epoch||!session)return;const link=element('a'),url=URL.createObjectURL(blob);link.href=url;link.download=name.slice(37);link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{if(e===epoch)evidenceStatus('No se pudo descargar la evidencia.');}
 }
 upload.onclick=async()=>{
- if(!session)return;
+ if(!session||readOnly)return;
  if(native){Native.cloudEvidenceUpload(owner,session.access_token);return;}
  const f=file.files[0];if(!f)return;if(!validMime.includes(f.type)||f.size>10485760){evidenceStatus('Formato inválido o mayor a 10 MB.');return;}
  const e=epoch;upload.disabled=true;
@@ -429,6 +434,7 @@ refreshFiles.onclick=listFiles;
 window.sicorpEvidenceResult=(ok,message)=>{if(session){evidenceStatus(message);if(ok)listFiles();}};
 
 persist=function(event){
+ if(readOnly){rollbackLocal();notify('Cuenta invitada: solo lectura.');return false;}
  if(!unlocked||locking||switching||(idleDeadline&&idleNow()>=idleDeadline)){checkIdle();rollbackLocal();notify('Inicia sesión para guardar.');return false;}
  const previous=clone(meta);if(event&&event.kind==='registration'){const item={id:uuid(),sale_date:day,registered_at:new Date().toISOString(),units:event.units};meta.events=[...(meta.events||[]),item];meta.eventLog=mergeEvents(meta.eventLog||[],[item]);}
  if(!save()){meta=previous;rollbackLocal();notify('No se pudo guardar el historial.');return false;}
@@ -437,30 +443,33 @@ persist=function(event){
  return true;
 };
 form.onsubmit=async ev=>{
- ev.preventDefault();if(enter.disabled)return;enter.disabled=true;msg.textContent='Verificando acceso…';const secret=pass.value,personal=personalChoice.checked,enrollBio=bioSupported&&bioCheck.checked;pass.value='';bioCheck.checked=false;
+ ev.preventDefault();if(enter.disabled)return;enter.disabled=true;msg.textContent='Verificando acceso…';const secret=pass.value,enrollBio=bioSupported&&bioCheck.checked;pass.value='';bioCheck.checked=false;
  let existing,opened=null,online=null,mode,restoreDraft=null,rekey=false;
  try{
   existing=getVault();mode=native?'native':(trust.checked?'local':'session');
-  if(!native&&(existing.store==='local'||mode==='local')){if(!await acquireBrowserLock())throw Error('Cierra la otra pestaña SICORP para proteger tu copia local.');existing=getVault();}
-  if(existing.raw){try{opened=await unseal(secret,existing.raw);}catch{if(!personal)throw Error('Clave incorrecta para la copia local. No se ha sobrescrito ningún dato.');}}
-  try{if(!native&&navigator.onLine===false)throw Error('Sin conexión');online=await commercialLogin(secret,personal||(opened?.data.accountId&&opened.data.accountId!==opened.data.owner));}
-  catch(e){if(!opened||e.code&&e.code<500)throw e;online=null;}
-  if(!online&&!opened)throw Error('El primer inicio de sesión requiere internet.');
-  if(online&&existing.raw&&!opened){
-   if(!personal||online.user?.app_metadata?.sicorp_commercial!==true)throw Error('No se pudo abrir la copia local.');
-   opened=await askPreviousKey(existing.raw,commercialWorkspace(online));
-   if(!opened)throw Error('Cambio de cuenta cancelado; se conserva la copia.');
-   rekey=true;
-  }
-  // A recreated personal account has a new Auth ID, even if its password is unchanged.
-  // Transfer only after decrypting the existing vault and verifying the same server-authorized workspace.
-  if(online&&opened&&!rekey&&(opened.data.accountId||opened.data.owner)!==online.user.id&&personal&&online.user.app_metadata?.sicorp_commercial===true&&opened.data.owner===commercialWorkspace(online)){
-   if(!await askPreviousKey(existing.raw,commercialWorkspace(online),opened))throw Error('Cambio de cuenta cancelado; se conserva la copia.');
-   rekey=true;
-  }
-  if(online)acceptSession(online,opened?.data.owner,rekey?null:opened&&(opened.data.accountId||opened.data.owner));
-  else{owner=opened.data.owner;accountId=opened.data.accountId||owner;refreshToken=opened.data.refreshToken;session=null;sessionUntil=0;}
-  resetStores();
+ if(existing.raw){try{opened=await unseal(secret,existing.raw);}catch{}}
+ try{if(!native&&navigator.onLine===false)throw Error('Sin conexión');online=await commercialLogin(secret);}
+ catch(e){if(!opened||e.code&&e.code<500)throw e;online=null;}
+ if(!online&&!opened)throw Error('El primer inicio de sesión requiere internet.');
+ if(online&&online.user?.app_metadata?.sicorp_commercial!==true){
+  acceptSession(online);if(!readOnly)throw Error('Cuenta no autorizada');
+  resetStores();loadStore('deprati');unlocked=true;conflict=false;epoch++;
+  login.close();security.hidden=false;idlePreference.hidden=false;resetIdle();render();showStores();syncButton.textContent='Actualizar';logoutButton.textContent='Bloquear sesión';logoutButton.hidden=false;evidence.hidden=false;status('Cuenta invitada · solo lectura');sync();listFiles();return;
+ }
+ if(!online&&(!opened.data.accountId||opened.data.accountId===opened.data.owner))throw Error('La cuenta invitada requiere conexión. La copia local permanece protegida.');
+ if(!native&&(existing.store==='local'||mode==='local')){if(!await acquireBrowserLock())throw Error('Cierra la otra pestaña SICORP para proteger tu copia local.');const latest=getVault();if(latest.raw!==existing.raw)throw Error('La copia local cambió. Vuelve a ingresar.');existing=latest;}
+ if(online&&existing.raw&&!opened){
+  opened=await askPreviousKey(existing.raw,commercialWorkspace(online));
+  if(!opened)throw Error('Cambio de cuenta cancelado; se conserva la copia.');
+  rekey=true;
+ }
+ if(online&&opened&&!rekey&&(opened.data.accountId||opened.data.owner)!==online.user.id&&online.user.app_metadata?.sicorp_commercial===true&&opened.data.owner===commercialWorkspace(online)){
+  if(!await askPreviousKey(existing.raw,commercialWorkspace(online),opened))throw Error('Cambio de cuenta cancelado; se conserva la copia.');
+  rekey=true;
+ }
+ if(online)acceptSession(online,opened?.data.owner,rekey?null:opened&&(opened.data.accountId||opened.data.owner));
+ else{owner=opened.data.owner;accountId=opened.data.accountId||owner;refreshToken=opened.data.refreshToken;session=null;sessionUntil=0;readOnly=false;}
+ resetStores();
  if(native){stores.deprati=readNative();stores.pycca=readNative('pycca');}
  else if(opened){stores.deprati=readStore(opened.data);stores.pycca=readStore(opened.data.pycca);}
  for(const state of Object.values(stores))if(state.meta.owner&&state.meta.owner!==owner)throw Error('El historial local pertenece a otra cuenta.');
@@ -478,7 +487,7 @@ form.onsubmit=async ev=>{
   sync();if(session)listFiles();if(rekey&&bioSupported)Native.biometricDisable();if(enrollBio&&unlocked&&!rekey){Native.biometricEnroll(secret);}
  }catch(e){
   stopIdle();savedDraft=null;security.hidden=true;unlocked=false;session=null;sessionUntil=0;refreshToken=null;owner=null;accountId=null;vaultKey=null;vaultSalt=null;vaultStore=null;records={};last={};meta={base:null,pending:null,owner:null};resetStores();freeBrowserLock();render();
-  msg.textContent=e?.code===400||e?.code===401?'Clave o tipo de cuenta incorrectos. Verifica la casilla de cuenta comercial y tu contraseña.':e?.code===429?'Demasiados intentos. Intenta nuevamente más tarde.':e?.message?.startsWith('Clave incorrecta')||e?.message?.startsWith('Cierra')||e?.message?.includes('copia')||e?.message?.includes('cuenta')?e.message:'No se pudo acceder. Verifica tu clave e internet. El primer acceso requiere conexión.';
+  msg.textContent=e?.code===400||e?.code===401?'Clave incorrecta. Comprueba tu contraseña.':e?.code===429?'Demasiados intentos. Intenta nuevamente más tarde.':e?.message?.startsWith('Clave incorrecta')||e?.message?.startsWith('Cierra')||e?.message?.includes('copia')||e?.message?.includes('cuenta')?e.message:'No se pudo acceder. Verifica tu clave e internet. El primer acceso requiere conexión.';
  }finally{enter.disabled=false;}
 };
 syncButton.onclick=async()=>{if(locking)return;if(!unlocked){showLogin();return;}if(!refreshToken&&!session){await endSession(false);return;}conflict=false;sync();};
@@ -498,6 +507,22 @@ setInterval(()=>{if(unlocked&&!conflict)sync();},12000);window.addEventListener(
 
  // Synchronize the inactive store without replacing the active UI's records.
  const historyPath=id=>'/rest/v1/'+(id==='pycca'?'sicorp_pycca_history':'sicorp_history')+'?select=revision,records';
+ async function syncGuest(){
+ if(busy||!unlocked||!readOnly||locking||switching)return;
+ const e=epoch;busy=true;try{
+ if(!await ensureSession(e)||e!==epoch)return;
+ const results=await Promise.all(Object.keys(names).map(async id=>{
+ const rows=await request(historyPath(id));if(!Array.isArray(rows)||rows.length>1)throw Error('Historial inválido');
+ const row=rows[0],data=canonical(row?.records||{}),revision=Number(row?.revision||0);
+ let events=[];try{events=eventList(await request(hoursPath(id)));}catch{}
+ return [id,{records:data,meta:{base:{revision,records:clone(data)},pending:null,owner,events:[],eventLog:events}}];
+ }));
+ if(e!==epoch||!unlocked||!readOnly)return;
+ for(const [id,s] of results)stores[id]=s;
+ loadStore(store);render();status('Cuenta invitada · solo lectura · actualizado');
+ }catch{if(e===epoch)status('Cuenta invitada · conexión pendiente');}
+ finally{if(e===epoch){busy=false;paintStores();if(requestedStore){const id=requestedStore;requestedStore=null;chooseStore(id);}}}
+ }
  async function saveOther(id,s,e){
    if(e!==epoch||!unlocked||locking)return false;
    const prev=stores[id];stores[id]=clone(s);
@@ -666,7 +691,7 @@ function makeDateControls(section,kind){
  const note=element('p');note.className='sale-date-note';input.onchange=()=>setSaleDate(input.value);
  box.append(heading,shortcuts,note);section.prepend(box);dateControls.push({input,todayBtn,yesterdayBtn,action,note,kind});
 }
-function refreshDateControls(){const today=ecuadorDate();for(const x of dateControls){x.input.max=today;x.input.value=day;x.todayBtn.setAttribute('aria-pressed',String(day===today));x.yesterdayBtn.setAttribute('aria-pressed',String(day===shiftDate(today,-1)));x.note.textContent=day===today?'Registrando o consultando ventas de hoy.':'Fecha seleccionada: '+fmtDay(day)+' · las ventas se guardan en ese día.';x.note.classList.toggle('past',day!==today);x.action.disabled=x.kind==='sales'&&!(records[day]||[]).length;}}
+function refreshDateControls(){const today=ecuadorDate();for(const x of dateControls){x.input.max=today;x.input.value=day;x.todayBtn.setAttribute('aria-pressed',String(day===today));x.yesterdayBtn.setAttribute('aria-pressed',String(day===shiftDate(today,-1)));x.note.textContent=day===today?'Registrando o consultando ventas de hoy.':'Fecha seleccionada: '+fmtDay(day)+' · las ventas se guardan en ese día.';x.note.classList.toggle('past',day!==today);x.action.disabled=x.kind==='sales'&&(readOnly||!(records[day]||[]).length);if(x.kind==='catalog')x.action.textContent=readOnly?'Ver ventas ›':'Ver / corregir ventas ›';}}
 const moveDialog=element('dialog');moveDialog.id='sicorp-move-sale';const moveTitle=element('h2','Corregir fecha de venta');moveTitle.id='sicorp-move-title';moveDialog.setAttribute('aria-labelledby',moveTitle.id);
 const moveFrom=element('p'),moveProduct=element('select'),moveTo=element('input'),moveQty=element('input'),moveInfo=element('p'),moveConfirm=element('button','Trasladar unidades'),moveCancel=element('button','Cancelar');
 moveFrom.className='sale-date-note';moveInfo.setAttribute('role','status');moveInfo.className='sale-date-note';moveTo.type='date';moveTo.min='1900-01-01';moveQty.type='number';moveQty.inputMode='numeric';moveQty.min='1';moveQty.step='1';
@@ -676,11 +701,11 @@ function moveField(title,node,id){const wrap=element('div');wrap.className='move
 moveDialog.append(moveTitle,moveFrom,moveField('Producto y medida',moveProduct,'sicorp-move-product'),moveField('Cantidad a trasladar',moveQty,'sicorp-move-qty'),moveField('Fecha correcta',moveTo,'sicorp-move-to'),moveInfo,moveConfirm,moveCancel);document.body.append(moveDialog);
 function selectedMove(){return moveOrigin?.rows[Number(moveProduct.value)];}
 function refreshMove(resetQty=false){const row=selectedMove();if(!row){moveConfirm.disabled=true;return;}moveQty.max=String(row.q);if(resetQty)moveQty.value=String(row.q);const q=Number(moveQty.value);const valid=Number.isSafeInteger(q)&&q>=1&&q<=row.q&&validSaleDate(moveTo.value)&&moveTo.value!==moveOrigin.date;moveConfirm.disabled=!valid;moveInfo.textContent=valid?'Se restarán '+q+' unidades de '+fmtDay(moveOrigin.date)+' y se sumarán a '+fmtDay(moveTo.value)+'. El total de la tienda no cambia.':'Selecciona otra fecha válida y una cantidad entre 1 y '+row.q+'.';}
-function showMove(){if(!unlocked||locking||switching||!validSaleDate(day)||!(records[day]||[]).length)return;moveOrigin={store,date:day,rows:clone(records[day])};moveFrom.textContent=names[store]+' · fecha original: '+fmtDay(day);moveProduct.replaceChildren();moveOrigin.rows.forEach((x,i)=>{const p=catalog.find(p=>String(p.id)===String(x.id));const v=p?.variants?.[x.v];const opt=element('option',stylo(p?.name||'Referencia '+x.id)+' · '+[v?.size,v?.height].filter(Boolean).join(' / ')+' · '+x.q+' und.');opt.value=String(i);moveProduct.append(opt);});moveTo.max=ecuadorDate();moveTo.value=day===ecuadorDate()?shiftDate(day,-1):ecuadorDate();refreshMove(true);moveDialog.showModal();}
+function showMove(){if(readOnly||!unlocked||locking||switching||!validSaleDate(day)||!(records[day]||[]).length)return;moveOrigin={store,date:day,rows:clone(records[day])};moveFrom.textContent=names[store]+' · fecha original: '+fmtDay(day);moveProduct.replaceChildren();moveOrigin.rows.forEach((x,i)=>{const p=catalog.find(p=>String(p.id)===String(x.id));const v=p?.variants?.[x.v];const opt=element('option',stylo(p?.name||'Referencia '+x.id)+' · '+[v?.size,v?.height].filter(Boolean).join(' / ')+' · '+x.q+' und.');opt.value=String(i);moveProduct.append(opt);});moveTo.max=ecuadorDate();moveTo.value=day===ecuadorDate()?shiftDate(day,-1):ecuadorDate();refreshMove(true);moveDialog.showModal();}
 moveProduct.onchange=()=>refreshMove(true);moveTo.onchange=()=>refreshMove();moveQty.oninput=()=>refreshMove();moveCancel.onclick=()=>moveDialog.close();
 moveDialog.addEventListener('close',()=>{moveOrigin=null;moveProduct.replaceChildren();});
 moveConfirm.onclick=()=>{
- if(!unlocked||locking||switching||!moveOrigin||store!==moveOrigin.store)return;
+ if(readOnly||!unlocked||locking||switching||!moveOrigin||store!==moveOrigin.store)return;
  const row=selectedMove(),from=moveOrigin.date,to=moveTo.value,q=Number(moveQty.value);if(!row||!validSaleDate(from)||!validSaleDate(to)||from===to||!Number.isSafeInteger(q)||q<1||q>row.q)return;
  const match=x=>String(x.id)===String(row.id)&&x.v===row.v;const current=(records[from]||[]).find(match);
  if(!current||current.q!==row.q){moveInfo.textContent='La cantidad cambió durante la sincronización. Cierra y vuelve a abrir para corregirla.';moveConfirm.disabled=true;return;}
@@ -702,11 +727,11 @@ const previousCatalog=renderCatalog;renderCatalog=function(){const search=$('sea
 $('search').oninput=renderCatalog;
 const previousSales=renderSales;renderSales=function(){previousSales();relabel($('stats'));relabel($('salelist'));};
 const previousVariant=updateVariant;updateVariant=function(){previousVariant();relabel($('modal'));};
-const previousOpen=open;open=function(p){previousOpen(p);if($('modal').open)relabel($('modal'));};
-const previousRender=render;render=function(){previousRender();document.querySelector('header h1').textContent=names[store];paintAnalytics();paintStores();refreshDateControls();};
+const previousOpen=open;open=function(p){previousOpen(p);if($('modal').open){relabel($('modal'));if(readOnly&&$('add'))$('add').disabled=true;}};
+const previousRender=render;render=function(){previousRender();document.querySelector('header h1').textContent=names[store];paintAnalytics();paintStores();refreshDateControls();document.documentElement.classList.toggle('sicorp-readonly',readOnly);upload.hidden=readOnly;file.hidden=native||readOnly;welcomeSubtitle.textContent=readOnly?'Selecciona una tienda para consultar sus ventas y rendimiento. Acceso de solo lectura.':'Selecciona una tienda para consultar su rendimiento o registrar ventas.';};
 const originalRestore=$('restore').onclick;
 $('backup').onclick=()=>copy(JSON.stringify({version:2,store,records}));
-$('restore').onclick=()=>{const input=$('restoretext'),original=input.value;try{const data=JSON.parse(original);if(!((data.version===1&&store==='deprati')||(data.version===2&&data.store===store)))throw Error();input.value=JSON.stringify({version:1,records:data.records});originalRestore();}catch{notify('Respaldo inválido o de otra tienda.');}finally{input.value=original;}};
+$('restore').onclick=()=>{if(readOnly){notify('Cuenta invitada: solo lectura.');return;}const input=$('restoretext'),original=input.value;try{const data=JSON.parse(original);if(!((data.version===1&&store==='deprati')||(data.version===2&&data.store===store)))throw Error();input.value=JSON.stringify({version:1,records:data.records});originalRestore();}catch{notify('Respaldo inválido o de otra tienda.');}finally{input.value=original;}};
 
 
 /* Administrative console preview: independent online authentication, read-only business totals. */
@@ -726,7 +751,7 @@ storeStyle.textContent+=`
 #sicorp-admin-dialog input{box-sizing:border-box;width:100%;padding:12px;background:var(--soft);color:var(--text);border:1px solid var(--line);border-radius:12px}
 #sicorp-admin-dialog .admin-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:14px 0}
 #sicorp-admin-dialog .admin-metric{padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
-#sicorp-admin-dialog .admin-metric strong{display:block;font-size:24px;margin:6px 0}
+#sicorp-admin-dialog .admin-metric strong{display:block;font-size:24px;margin:6px 0}.admin-detail{display:grid;gap:12px;margin-top:12px}.sicorp-readonly #add,.sicorp-readonly #clear,.sicorp-readonly #restore,.sicorp-readonly #restoretext,.sicorp-readonly #sicorp-date-sales .sale-date-action{display:none!important}
 `;
 let adminEpoch=0,adminToken=null,adminTimer=null;
 function clearAdmin(){
@@ -743,12 +768,22 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&adminDialo
 window.addEventListener('pagehide',closeAdmin);
 function paintAdmin(data){
  const grid=element('div');grid.className='admin-summary';
+ const detail=element('div');detail.className='admin-detail';
  for(const [id,rows] of data){
   if(!Array.isArray(rows)||rows.length!==1)throw Error('Espacio comercial no disponible');
   const row=rows[0],history=canonical(row.records),s=statsFor(history);
   const card=element('section');card.className='admin-metric';card.append(element('h3',names[id]),element('strong',String(s.month)),element('p','Unidades este mes'),element('p','Unidades hoy: '+s.today),element('p','Revisión de nube: '+String(row.revision)));grid.append(card);
+ const section=element('section');section.className='admin-metric';section.append(element('h3',names[id]+' · detalle comercial'));
+ const dates=Object.keys(history).sort().reverse(),total=Object.values(history).reduce((n,rs)=>n+totalUnits(rs),0),rankings=new Map();
+ for(const rs of Object.values(history))for(const x of rs){const p=catalog.find(p=>String(p.id)===String(x.id));const label=(id==='pycca'?String(p?.name||x.id).replace(/deconova/gi,'STYLO'):p?.name||x.id);rankings.set(label,(rankings.get(label)||0)+x.q);}
+ section.append(element('p','Unidades históricas: '+total),element('p','Días con ventas: '+dates.length),element('p','Última fecha de venta: '+(dates[0]||'Sin registros')),element('p','Estado de nube: lectura correcta · revisión '+row.revision),element('h4','Ventas por fecha (últimos 14 días con registros)'));
+ for(const d of dates.slice(0,14))section.append(element('p',d+' · '+totalUnits(history[d])+' unidades'));
+ section.append(element('h4','Productos más vendidos'));
+ for(const [p,q] of [...rankings].sort((a,b)=>b[1]-a[1]).slice(0,10))section.append(element('p',p+' · '+q+' unidades'));
+ detail.append(section);
  }
- adminBody.replaceChildren(element('h3','Resumen de las tiendas'),grid,element('p','Consulta de solo lectura. La información no identifica quién abrió la aplicación.'),element('p','Plataforma actual: '+(native?'Android':'Web')));adminBody.hidden=false;
+ const roles=element('section');roles.className='admin-metric';roles.append(element('h3','Permisos y seguridad'),element('p','Invitada: consulta de ambas tiendas, sin escritura.'),element('p','Personal: consulta y registro comercial.'),element('p','Admin: consulta administrativa, sin escritura.'),element('p','Conexión actual: '+(native?'Android':'Web')+' · autenticación y lectura verificadas.'));
+ adminBody.replaceChildren(element('h3','Resumen de las tiendas'),grid,roles,detail,element('p','Datos comerciales: unidades, no facturación. No se recopila seguimiento personal, ubicación ni aperturas individuales.'));adminBody.hidden=false;
 }
 adminForm.onsubmit=async ev=>{
  ev.preventDefault();if(adminSubmit.disabled||!adminDialog.open||unlocked)return;
