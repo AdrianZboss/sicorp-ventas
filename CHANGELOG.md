@@ -2,6 +2,16 @@
 
 Registro técnico externo a la aplicación. Las versiones publicadas se verifican en [GitHub Releases](https://github.com/AdrianZboss/sicorp-ventas/releases). No se incluyen datos de ventas, credenciales ni información personal.
 
+## 2.3.0 — 2026-11-28
+
+- Cuenta comercial personal independiente, con acceso al mismo espacio de ventas y evidencias que la cuenta original.
+- Cuenta original y su contraseña conservadas.
+- Modo Admin con contraseña independiente: consulta de totales de tiendas y estado de sincronización, sin permisos de escritura.
+- Migración de copia local cifrada mediante confirmación de la clave anterior; reactivación de biometría tras cambio de cuenta.
+- Aviso visible de tratamiento de datos comerciales; sin seguimiento personal ni de ubicación.
+- Permisos del servidor comprobados mediante pruebas de lectura y escritura revertidas; compilación de prueba Android y pruebas web existentes superadas.
+- Código Android: 30.
+
 ## 2.2.1 — 2026-11-28
 
 - Nueva bienvenida corporativa y selector de DEPRATI ROTONDA y PYCCA, con unidades de hoy, mes y comparación con ayer.
