@@ -113,6 +113,17 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   await restored.evaluate(({id,day})=>{records[day][0].q++;if(!persist({kind:'registration',units:1}))throw Error('Event save failed');render();},selected);
   await f.getByText('☁ Sincronizado',{exact:true}).waitFor();
   assert.equal(events.pycca.length,1);assert.equal(events.pycca[0].units,1);assert.equal(events.deprati.length,0);assert.equal(pycca[selected.day][0].q,4);
+  const prior=new Date(Date.parse(selected.day+'T12:00:00Z')-86400000).toISOString().slice(0,10);
+  await f.locator('#sicorp-sale-date-catalog').fill(prior);
+  assert.equal(await restored.evaluate(()=>day),prior);
+  await f.locator('#sicorp-date-catalog').getByRole('button',{name:'Hoy',exact:true}).click();
+  await f.locator('#sicorp-date-catalog').getByRole('button',{name:'Ver / corregir ventas ›'}).click();
+  await f.locator('#sicorp-date-sales').getByRole('button',{name:'Cambiar fecha de unidades'}).click();
+  await f.locator('#sicorp-move-qty').fill('1');await f.locator('#sicorp-move-to').fill(prior);
+  await f.locator('#sicorp-move-sale').getByRole('button',{name:'Trasladar unidades'}).click();
+  await f.getByText('☁ Sincronizado',{exact:true}).waitFor();
+  assert.equal(pycca[selected.day][0].q,3);assert.equal(pycca[prior][0].q,1);assert.equal(remote[selected.day][0].q,2);assert.equal(events.pycca.length,1);
+
  assert.ok((await restored.evaluate(()=>report([{id:'37',v:0,q:1}],'compact'))).includes('STYLO'));
  await f.locator('#sicorp-store-nav').click();await f.locator('#sicorp-store-selector [data-store="deprati"]').click();
  await f.getByRole('heading',{name:'DEPRATI ROTONDA',exact:true}).waitFor();

@@ -320,7 +320,9 @@
  rows.after(preview);preview.append(info,photo,photos,details);
  const footer=make('div','','batch-footer'), summary=make('div','','batch-summary');
  summary.setAttribute('aria-live','polite');add.before(footer);footer.append(summary,add);
- let pending=[], controls=[], saving=false, openedDay='';
+ let pending=[], controls=[], saving=false, openedDay='', changedSaleDay=false;
+ const modalDateWrap=make('div','','batch-date-control'),modalDateLabel=make('label','Fecha de venta'),modalDate=make('input');modalDate.type='date';modalDate.id='sicorp-modal-sale-date';modalDate.min='1900-01-01';modalDateLabel.htmlFor=modalDate.id;modalDateWrap.style.cssText='display:flex;gap:10px;align-items:center;justify-content:space-between;margin:8px 0 12px;font-size:13px;font-weight:700;flex-wrap:wrap';modalDate.style.cssText='background:var(--soft);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px;max-width:100%;font:inherit';modalDateWrap.append(modalDateLabel,modalDate);rows.before(modalDateWrap);
+ modalDate.onchange=()=>{if(saving||!window.sicorpValidSaleDate?.(modalDate.value)){modalDate.value=openedDay;return;}day=modalDate.value;openedDay=day;changedSaleDay=true;refresh();};
  const sum=()=>pending.reduce((a,b)=>a+b,0);
  const refresh=()=>{
   controls.forEach((c,i)=>{c.row.classList.toggle('selected',pending[i]>0);if(document.activeElement!==c.input)c.input.value=String(pending[i]);c.minus.disabled=pending[i]===0;c.plus.disabled=pending[i]>=999;c.label.setAttribute('aria-pressed',String(variant===i));});
@@ -348,7 +350,7 @@
   });refresh();
  }
  const oldOpen=open;
- open=function(p){if(String(p?.id)==='35')return;pending=p.variants.map(()=>0);controls=[];openedDay=day;saving=false;preview.open=false;oldOpen(p);build();modal.scrollTop=0;};
+ open=function(p){if(String(p?.id)==='35')return;pending=p.variants.map(()=>0);controls=[];openedDay=day;changedSaleDay=false;modalDate.max=window.sicorpSaleToday?.()||localDay();modalDate.value=day;saving=false;preview.open=false;oldOpen(p);build();modal.scrollTop=0;};
  add.onclick=()=>{
   if(saving||!sum()||!product||day!==openedDay)return;
   saving=true;refresh();
@@ -370,7 +372,7 @@
   if(!p||String(p.id)==='35'||p.variants.length!==d.quantities.length||!d.quantities.every(n=>Number.isInteger(n)&&n>=0&&n<=999)||!d.quantities.some(n=>n>0))return;
   day=d.day;render();open(p);pending=d.quantities.slice();refresh();notify('Selección pendiente recuperada. Confirma para registrar.');
  };
- modal.addEventListener('close',()=>{pending=[];controls=[];saving=false;});
+ modal.addEventListener('close',()=>{pending=[];controls=[];saving=false;if(changedSaleDay){changedSaleDay=false;render();}});
 })();
 
 

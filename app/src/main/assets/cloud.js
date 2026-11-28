@@ -34,7 +34,7 @@ function merge(b,l,r,initial){
   if(y===x)n=z;else if(z===x)n=y;
   else if(initial){conflicts.push(k);n=y+z;}
   else if(y>x&&z>x)n=y+z-x;
-  else if(y===z)n=y;
+  else if(y===z&&y>=x)n=y;
   else{conflicts.push(k);n=y;}
   if(!Number.isSafeInteger(n)||n<0)throw Error('Cantidad fuera de rango');
   if(n){const [d,id,v]=k.split('|');(out[d]??=[]).push({id,v:Number(v),q:n});}
@@ -202,7 +202,7 @@ function save(){
 function rollbackLocal(){records=clone(last);render();}
 function dirty(){return !!meta.pending||!!meta.events?.length||!meta.base||!equal(records,meta.base.records);}
 function pendingStores(){return Object.keys(names).some(id=>{const s=id===store?{records,meta}:stores[id];return !!s.meta.pending||!!s.meta.events?.length||(s.meta.base?!equal(s.records,s.meta.base.records):!empty(s.records));});}
-function showLogin(){if(storeDialog.open)storeDialog.close();if(analytics.open)analytics.close();analyticsBody.replaceChildren();refreshBio();
+function showLogin(){if(storeDialog.open)storeDialog.close();if(analytics.open)analytics.close();if(moveDialog.open)moveDialog.close();moveProduct.replaceChildren();moveOrigin=null;analyticsBody.replaceChildren();refreshBio();
  if(!login.open){pass.inputMode='numeric';keyboard.textContent='ABC';keyboard.setAttribute('aria-label','Cambiar a teclado completo');pass.value='';login.showModal();}else pass.value='';
 }
 // Idle policy applies equally to Android and every browser storage mode.
@@ -609,13 +609,59 @@ async function chooseStore(id){
  }catch{storeMessage.textContent='No se confirmó la copia local. No se cambió de tienda.';}
  finally{switching=false;paintStores();if(unlocked&&!locking&&e===epoch)sync();}
 }
+
+/* Shared sale date controls and quantity-preserving corrections. */
+function validSaleDate(value){return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&value>='1900-01-01'&&value<=ecuadorDate()&&Number.isFinite(Date.parse(value+'T12:00:00Z'))&&new Date(value+'T12:00:00Z').toISOString().slice(0,10)===value;}
+window.sicorpSaleToday=ecuadorDate;
+window.sicorpValidSaleDate=validSaleDate;
+const dateControls=[];
+function setSaleDate(value){if(!unlocked||locking||switching||$('modal').open||!validSaleDate(value)){refreshDateControls();return;}day=value;render();}
+function makeDateControls(section,kind){
+ const box=element('section');box.className='sicorp-sale-date';box.id='sicorp-date-'+kind;
+ const heading=element('div');heading.className='sale-date-heading';const label=element('label','Fecha de venta');const input=element('input');input.type='date';input.id='sicorp-sale-date-'+kind;input.min='1900-01-01';label.htmlFor=input.id;heading.append(label,input);
+ const shortcuts=element('div');shortcuts.className='sale-date-shortcuts';const todayBtn=element('button','Hoy'),yesterdayBtn=element('button','Ayer');todayBtn.type=yesterdayBtn.type='button';todayBtn.onclick=()=>setSaleDate(ecuadorDate());yesterdayBtn.onclick=()=>setSaleDate(shiftDate(ecuadorDate(),-1));shortcuts.append(todayBtn,yesterdayBtn);
+ const action=element('button',kind==='catalog'?'Ver / corregir ventas ›':'Cambiar fecha de unidades');action.type='button';action.className='sale-date-action';action.onclick=()=>{if(!unlocked||locking)return;if(kind==='catalog'){page('sales');render();}else showMove();};shortcuts.append(action);
+ const note=element('p');note.className='sale-date-note';input.onchange=()=>setSaleDate(input.value);
+ box.append(heading,shortcuts,note);section.prepend(box);dateControls.push({input,todayBtn,yesterdayBtn,action,note,kind});
+}
+function refreshDateControls(){const today=ecuadorDate();for(const x of dateControls){x.input.max=today;x.input.value=day;x.todayBtn.setAttribute('aria-pressed',String(day===today));x.yesterdayBtn.setAttribute('aria-pressed',String(day===shiftDate(today,-1)));x.note.textContent=day===today?'Registrando o consultando ventas de hoy.':'Fecha seleccionada: '+fmtDay(day)+' · las ventas se guardan en ese día.';x.note.classList.toggle('past',day!==today);x.action.disabled=x.kind==='sales'&&!(records[day]||[]).length;}}
+const moveDialog=element('dialog');moveDialog.id='sicorp-move-sale';const moveTitle=element('h2','Corregir fecha de venta');moveTitle.id='sicorp-move-title';moveDialog.setAttribute('aria-labelledby',moveTitle.id);
+const moveFrom=element('p'),moveProduct=element('select'),moveTo=element('input'),moveQty=element('input'),moveInfo=element('p'),moveConfirm=element('button','Trasladar unidades'),moveCancel=element('button','Cancelar');
+moveFrom.className='sale-date-note';moveInfo.setAttribute('role','status');moveInfo.className='sale-date-note';moveTo.type='date';moveTo.min='1900-01-01';moveQty.type='number';moveQty.inputMode='numeric';moveQty.min='1';moveQty.step='1';
+moveConfirm.type=moveCancel.type='button';moveConfirm.className='full primary';moveCancel.className='full';
+let moveOrigin=null;
+function moveField(title,node,id){const wrap=element('div');wrap.className='move-field';const label=element('label',title);node.id=id;label.htmlFor=id;wrap.append(label,node);return wrap;}
+moveDialog.append(moveTitle,moveFrom,moveField('Producto y medida',moveProduct,'sicorp-move-product'),moveField('Cantidad a trasladar',moveQty,'sicorp-move-qty'),moveField('Fecha correcta',moveTo,'sicorp-move-to'),moveInfo,moveConfirm,moveCancel);document.body.append(moveDialog);
+function selectedMove(){return moveOrigin?.rows[Number(moveProduct.value)];}
+function refreshMove(resetQty=false){const row=selectedMove();if(!row){moveConfirm.disabled=true;return;}moveQty.max=String(row.q);if(resetQty)moveQty.value=String(row.q);const q=Number(moveQty.value);const valid=Number.isSafeInteger(q)&&q>=1&&q<=row.q&&validSaleDate(moveTo.value)&&moveTo.value!==moveOrigin.date;moveConfirm.disabled=!valid;moveInfo.textContent=valid?'Se restarán '+q+' unidades de '+fmtDay(moveOrigin.date)+' y se sumarán a '+fmtDay(moveTo.value)+'. El total de la tienda no cambia.':'Selecciona otra fecha válida y una cantidad entre 1 y '+row.q+'.';}
+function showMove(){if(!unlocked||locking||switching||!validSaleDate(day)||!(records[day]||[]).length)return;moveOrigin={store,date:day,rows:clone(records[day])};moveFrom.textContent=names[store]+' · fecha original: '+fmtDay(day);moveProduct.replaceChildren();moveOrigin.rows.forEach((x,i)=>{const p=catalog.find(p=>String(p.id)===String(x.id));const v=p?.variants?.[x.v];const opt=element('option',stylo(p?.name||'Referencia '+x.id)+' · '+[v?.size,v?.height].filter(Boolean).join(' / ')+' · '+x.q+' und.');opt.value=String(i);moveProduct.append(opt);});moveTo.max=ecuadorDate();moveTo.value=day===ecuadorDate()?shiftDate(day,-1):ecuadorDate();refreshMove(true);moveDialog.showModal();}
+moveProduct.onchange=()=>refreshMove(true);moveTo.onchange=()=>refreshMove();moveQty.oninput=()=>refreshMove();moveCancel.onclick=()=>moveDialog.close();
+moveDialog.addEventListener('close',()=>{moveOrigin=null;moveProduct.replaceChildren();});
+moveConfirm.onclick=()=>{
+ if(!unlocked||locking||switching||!moveOrigin||store!==moveOrigin.store)return;
+ const row=selectedMove(),from=moveOrigin.date,to=moveTo.value,q=Number(moveQty.value);if(!row||!validSaleDate(from)||!validSaleDate(to)||from===to||!Number.isSafeInteger(q)||q<1||q>row.q)return;
+ const match=x=>String(x.id)===String(row.id)&&x.v===row.v;const current=(records[from]||[]).find(match);
+ if(!current||current.q!==row.q){moveInfo.textContent='La cantidad cambió durante la sincronización. Cierra y vuelve a abrir para corregirla.';moveConfirm.disabled=true;return;}
+ const dest=(records[to]||[]).find(match);if(dest&&!Number.isSafeInteger(dest.q+q)){moveInfo.textContent='Cantidad fuera de rango.';return;}
+ const previous=clone(records),next=clone(records);const source=next[from].find(match);source.q-=q;next[from]=next[from].filter(x=>x.q>0);if(!next[from].length)delete next[from];next[to]??=[];const target=next[to].find(match);if(target)target.q+=q;else next[to].push({id:row.id,v:row.v,q});
+ moveConfirm.disabled=true;records=next;if(!persist()){records=previous;render();moveInfo.textContent='No se pudo guardar la corrección.';refreshMove();return;}
+ day=to;moveDialog.close();render();notify('Fecha corregida: '+q+' unidades trasladadas al '+fmtDay(to)+'.');
+};
+makeDateControls($('catalog'),'catalog');makeDateControls($('sales'),'sales');
+storeStyle.textContent+=`
+.sicorp-sale-date{padding:13px;margin:0 0 12px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:14px}
+.sale-date-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.sale-date-heading label{font-weight:750;font-size:14px}.sale-date-heading input,#sicorp-move-sale input,#sicorp-move-sale select{background:var(--soft);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0;max-width:100%;font:inherit;box-sizing:border-box}
+.sale-date-shortcuts{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}.sale-date-shortcuts button{background:var(--soft);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px 11px;font-size:12px;min-height:38px}.sale-date-shortcuts button[aria-pressed=true],.sale-date-shortcuts .sale-date-action{background:var(--selected);color:var(--accent);font-weight:700}.sale-date-shortcuts .sale-date-action{margin-left:auto}.sale-date-shortcuts button:disabled{opacity:.45}.sale-date-note{color:var(--muted);font-size:12px;line-height:1.4;margin:8px 0 0}.sale-date-note.past{color:var(--accent);font-weight:700}
+#sicorp-move-sale{box-sizing:border-box;width:min(460px,calc(100vw - 24px));max-height:90dvh;overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:18px;padding:20px}#sicorp-move-sale::backdrop{background:#0008}#sicorp-move-sale h2{margin:0 0 8px;font-size:21px}#sicorp-move-sale .move-field{display:grid;gap:5px;margin-top:13px}#sicorp-move-sale .move-field label{font-size:13px;font-weight:700}#sicorp-move-sale .full{margin-top:10px}#sicorp-move-sale .full:disabled{opacity:.45}
+`;
 const previousReport=report;report=function(rows,mode=reportMode){return stylo(previousReport(rows,mode).replace(/^\*DEPRATI ROTONDA\*/,'*'+names[store]+'*'));};
 const previousCatalog=renderCatalog;renderCatalog=function(){const search=$('search'),original=search.value;if(store==='pycca')search.value=original.replace(/stylo/gi,'deconova');try{previousCatalog();}finally{search.value=original;}for(const node of [$('brands'),$('grid'),$('sicorp-frequent')])relabel(node);};
 $('search').oninput=renderCatalog;
 const previousSales=renderSales;renderSales=function(){previousSales();relabel($('stats'));relabel($('salelist'));};
 const previousVariant=updateVariant;updateVariant=function(){previousVariant();relabel($('modal'));};
 const previousOpen=open;open=function(p){previousOpen(p);if($('modal').open)relabel($('modal'));};
-const previousRender=render;render=function(){previousRender();document.querySelector('header h1').textContent=names[store];paintAnalytics();paintStores();};
+const previousRender=render;render=function(){previousRender();document.querySelector('header h1').textContent=names[store];paintAnalytics();paintStores();refreshDateControls();};
 const originalRestore=$('restore').onclick;
 $('backup').onclick=()=>copy(JSON.stringify({version:2,store,records}));
 $('restore').onclick=()=>{const input=$('restoretext'),original=input.value;try{const data=JSON.parse(original);if(!((data.version===1&&store==='deprati')||(data.version===2&&data.store===store)))throw Error();input.value=JSON.stringify({version:1,records:data.records});originalRestore();}catch{notify('Respaldo inválido o de otra tienda.');}finally{input.value=original;}};
