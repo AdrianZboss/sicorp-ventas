@@ -1,0 +1,112 @@
+# Historial de versiones de SICORP Ventas
+
+Registro técnico externo a la aplicación. Las versiones publicadas se verifican en [GitHub Releases](https://github.com/AdrianZboss/sicorp-ventas/releases). No se incluyen datos de ventas, credenciales ni información personal.
+
+## 2.2.1 — 2026-11-28
+
+- Nueva bienvenida corporativa y selector de DEPRATI ROTONDA y PYCCA, con unidades de hoy, mes y comparación con ayer.
+- Estadísticas independientes por tienda: filtros de mes, 7 días, 30 días y todo el historial; productos, categorías, medidas, días y horas de registro.
+- Registro de ventas históricas mediante selector de fecha, accesos Hoy/Ayer y selección de fecha dentro del producto.
+- Corrección de fecha de una parte o totalidad de las unidades de una referencia, sin cambiar el total de la tienda ni generar nuevos eventos de registro.
+- Validación de fechas en horario de Ecuador, sin fechas futuras; tratamiento de conflictos de sincronización y pruebas de traslado de unidades.
+- Android y web comparten los mismos archivos de interfaz; se mantienen el acceso biométrico en Android, la sincronización y la firma existente.
+- Historial de versiones en el repositorio; no se añade ninguna pantalla de cambios a la app.
+- Código Android: 29. La publicación y firma se comprueban en Releases.
+
+## 2.2.0 — 2026-11-28
+
+- Incorporación de PYCCA, catálogo compartido con marca STYLO y registros separados por tienda.
+- Selector multitienda, rendimiento diario y mensual, navegación y estadísticas iniciales.
+- Protección de selecciones pendientes, registro atómico de eventos con hora y sincronización de ambas tiendas.
+- Acceso biométrico opcional en Android con clave protegida por hardware.
+
+## 2.1.6 — 2026-11-28
+
+- Normalización del nombre DEPRATI en encabezados e informes.
+
+## 2.1.5 — 2026-11-27
+
+- Exclusión del set Deconova no contabilizable de nuevas ventas.
+- Preparación de despliegue web en Cloudflare Pages.
+
+## 2.1.4 — 2026-11-27
+
+- Contador opcional del tiempo restante antes del bloqueo por inactividad.
+
+## 2.1.3 — 2026-11-27
+
+- Bloqueo por tiempo transcurrido incluso al dejar Android en segundo plano.
+- Corrección del ciclo de vida Android.
+
+## 2.1.2 — 2026-11-27 (cambio de código; sin Release independiente verificado)
+
+- Bloqueo tras cinco minutos de inactividad y cifrado de selección pendiente.
+
+## 2.1.1 — 2026-11-27
+
+- Inicio de sesión corporativo adaptable y persistencia de apariencia.
+- Informes WhatsApp compacto C y ejecutivo D.
+
+## 2.1.0 — 2026-11-27
+
+- Acceso por cuenta, ventas locales cifradas sin conexión, renovación de sesión y tarjetas de modelos.
+- Pruebas de desbloqueo sin conexión, persistencia y reconexión.
+
+## 2.0.1 — 2026-11-27
+
+- Inicio privado de estilo cyberpunk y teclado numérico móvil.
+
+## 2.0.0 — 2026-11-27
+
+- Interfaz unificada Android/web, sincronización de historial con revisiones y guardado idempotente.
+- Panel de evidencias privadas, selector de documentos Android y copia local atómica.
+
+## 1.4.11 — 2026-11-27
+
+- Registro simultáneo de varias medidas y cantidades.
+
+## 1.4.10 — 2026-11-27
+
+- Accesos rápidos según historial de ventas y colores de colección.
+
+## 1.4.9 — 2026-11-27
+
+- Rediseño móvil, filtros directos, navegación y alto contraste.
+
+## 1.4.8 — 2026-11-27
+
+- Actualizaciones públicas firmadas sin autorización OAuth ni códigos.
+
+## 1.4.7 — 2026-11-27
+
+- Detección automática de versiones al abrir la aplicación y actualización con un toque; comprobación en primer plano.
+
+## 1.4.6 — 2026-11-27
+
+- Descarga directa y alternativa en navegador; ajustes de reintentos.
+
+## 1.4.5 — 2026-11-27
+
+- Recuperación automática de autorización ante fallos DNS.
+
+## 1.4.4 — 2026-11-27
+
+- Diagnóstico de conectividad y recuperación de conexión.
+
+## 1.4.3 — 2026-11-27
+
+- Selector claro/oscuro, persistencia y adaptación de barras y avisos.
+
+## 1.4.2 — 2026-11-27
+
+- Actualizador integrado, verificación de firma y permisos de instalación.
+
+## 1.4.1 — 2026-11-27
+
+- Registro por pasos y opciones secundarias plegables.
+
+## 1.4 — 2026-11-27
+
+- Actualizaciones por Internet y acceso al actualizador desde Historial.
+
+Las entradas anteriores se reconstruyeron a partir de commits y Releases existentes. Las fechas corresponden a Ecuador (UTC−5).
