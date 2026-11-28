@@ -189,10 +189,23 @@ const bioSupported=native&&typeof Native.biometricAvailable==='function'&&Native
  };
  const personalChoice=element('input'),personalLabel=element('label',' Acceder con mi cuenta comercial personal');
 personalChoice.type='checkbox';personalChoice.id='sicorp-personal-choice';personalLabel.htmlFor=personalChoice.id;personalLabel.prepend(personalChoice);personalLabel.className='login-trust';
-const previousDialog=element('dialog'),previousForm=element('form'),previousLabel=element('label','Clave anterior de la copia local'),previousPass=element('input'),previousOk=element('button','Conservar y trasladar copia'),previousCancel=element('button','Cancelar');
-previousDialog.id='sicorp-rekey-dialog';previousLabel.htmlFor='sicorp-previous-key';previousPass.id='sicorp-previous-key';previousPass.type='password';previousPass.required=true;previousPass.autocomplete='off';previousOk.type='submit';previousCancel.type='button';
-previousForm.append(previousLabel,previousPass,previousOk,previousCancel);previousDialog.append(previousForm);document.body.append(previousDialog);
-function askPreviousKey(){return new Promise(resolve=>{let done=false;const finish=v=>{if(done)return;done=true;previousPass.value='';previousDialog.close();resolve(v);};previousForm.onsubmit=e=>{e.preventDefault();finish(previousPass.value);};previousCancel.onclick=()=>finish(null);previousDialog.oncancel=e=>{e.preventDefault();finish(null);};previousDialog.showModal();});}
+const previousDialog=element('dialog'),previousForm=element('form'),previousTitle=element('h2','Conservar tus ventas'),previousHelp=element('p'),previousLabel=element('label','Clave anterior de este dispositivo'),previousPass=element('input'),previousStatus=element('p'),previousOk=element('button','Confirmar y continuar'),previousCancel=element('button','Cancelar');
+previousDialog.id='sicorp-rekey-dialog';previousTitle.id='sicorp-rekey-title';previousDialog.setAttribute('aria-labelledby',previousTitle.id);previousLabel.htmlFor='sicorp-previous-key';previousPass.id='sicorp-previous-key';previousPass.type='password';previousPass.autocomplete='off';previousPass.spellcheck=false;previousPass.autocapitalize='off';previousOk.type='submit';previousOk.className='full primary';previousCancel.type='button';previousCancel.className='full';previousStatus.setAttribute('role','status');
+previousForm.append(previousTitle,previousHelp,previousLabel,previousPass,previousStatus,previousOk,previousCancel);previousDialog.append(previousForm);document.body.append(previousDialog);
+function askPreviousKey(raw,workspace,opened=null){
+ return new Promise(resolve=>{
+  let done=false;
+  const finish=v=>{if(done)return;done=true;previousPass.value='';previousStatus.textContent='';previousDialog.close();resolve(v);};
+  previousHelp.textContent=opened?'Tu cuenta personal se ha renovado. Conserva la copia cifrada de este dispositivo y vincúlala al mismo espacio de ventas.':'Tu nueva clave es válida. Introduce la clave con la que se guardó la copia de este dispositivo. Solo se solicita una vez; no se borrarán las ventas.';
+  previousLabel.hidden=previousPass.hidden=!!opened;previousPass.required=!opened;previousPass.value='';previousStatus.textContent='';previousOk.disabled=false;
+  previousForm.onsubmit=async e=>{e.preventDefault();if(done||previousOk.disabled)return;previousOk.disabled=true;previousStatus.textContent='Protegiendo tu copia…';
+   try{const result=opened||await unseal(previousPass.value,raw);if(done)return;if(result.data.owner!==workspace)throw Error('workspace');finish(result);}
+   catch{if(!done){previousPass.value='';previousStatus.textContent='No se pudo abrir la copia con esa clave. Prueba la clave anterior de este dispositivo. No se ha eliminado ningún dato.';previousPass.focus();}}
+   finally{if(!done)previousOk.disabled=false;}
+  };
+  previousCancel.onclick=()=>finish(null);previousDialog.oncancel=e=>{e.preventDefault();finish(null);};previousDialog.showModal();if(!opened)previousPass.focus();
+ });
+}
 form.append(top,mark,title,rule,welcome,msg,labelRow,pass,personalLabel,trustLabel,trustHelp,bioLabel,enter,bioButton,local,foot);login.append(form);document.body.append(login);
 login.addEventListener('cancel',e=>e.preventDefault());local.onclick=()=>{};
 function status(s){badge.textContent=s;}
@@ -435,17 +448,14 @@ form.onsubmit=async ev=>{
   if(!online&&!opened)throw Error('El primer inicio de sesión requiere internet.');
   if(online&&existing.raw&&!opened){
    if(!personal||online.user?.app_metadata?.sicorp_commercial!==true)throw Error('No se pudo abrir la copia local.');
-   if(!confirm('Este dispositivo tiene una copia cifrada anterior. Para trasladarla a tu cuenta personal, confirma con la clave anterior. No se borrarán las ventas.'))throw Error('Cambio de cuenta cancelado; se conserva la copia.');
-   const previous=await askPreviousKey();
-   if(previous===null)throw Error('Cambio de cuenta cancelado; se conserva la copia.');
-   try{opened=await unseal(previous,existing.raw);}catch{throw Error('Clave incorrecta para la copia local. No se ha sobrescrito ningún dato.');}
-   if(opened.data.owner!==commercialWorkspace(online))throw Error('La copia local pertenece a otro espacio.');
+   opened=await askPreviousKey(existing.raw,commercialWorkspace(online));
+   if(!opened)throw Error('Cambio de cuenta cancelado; se conserva la copia.');
    rekey=true;
   }
   // A recreated personal account has a new Auth ID, even if its password is unchanged.
   // Transfer only after decrypting the existing vault and verifying the same server-authorized workspace.
   if(online&&opened&&!rekey&&(opened.data.accountId||opened.data.owner)!==online.user.id&&personal&&online.user.app_metadata?.sicorp_commercial===true&&opened.data.owner===commercialWorkspace(online)){
-   if(!confirm('La cuenta personal tiene un identificador nuevo. ¿Conservar y vincular la copia local a esta cuenta?'))throw Error('Cambio de cuenta cancelado; se conserva la copia.');
+   if(!await askPreviousKey(existing.raw,commercialWorkspace(online),opened))throw Error('Cambio de cuenta cancelado; se conserva la copia.');
    rekey=true;
   }
   if(online)acceptSession(online,opened?.data.owner,rekey?null:opened&&(opened.data.accountId||opened.data.owner));
@@ -710,7 +720,7 @@ adminPass.id='sicorp-admin-key';adminLabel.htmlFor=adminPass.id;adminPass.type='
 adminForm.append(adminLabel,adminPass,adminSubmit);adminDialog.append(adminTitle,element('p','Administración comercial de solo lectura. Requiere una cuenta administrativa independiente y conexión a Internet.'),adminForm,adminStatus,adminBody,adminClose);document.body.append(adminDialog);
 storeStyle.textContent+=`
 #sicorp-admin-dialog{box-sizing:border-box;width:min(620px,calc(100vw - 24px));max-height:90dvh;overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:20px;padding:22px}
-#sicorp-rekey-dialog{box-sizing:border-box;width:min(420px,calc(100vw - 24px));padding:20px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:16px}#sicorp-rekey-dialog form{display:grid;gap:12px}#sicorp-rekey-dialog input{padding:12px;background:var(--soft);color:var(--text);border:1px solid var(--line);border-radius:10px}
+#sicorp-rekey-dialog{box-sizing:border-box;width:min(420px,calc(100vw - 24px));padding:20px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:16px}#sicorp-rekey-dialog::backdrop{background:#0008}#sicorp-rekey-dialog form{display:grid;gap:12px}#sicorp-rekey-dialog h2{margin:0;font-size:22px}#sicorp-rekey-dialog p{margin:0;line-height:1.5;font-size:14px;color:var(--muted)}#sicorp-rekey-dialog [hidden]{display:none!important}#sicorp-rekey-dialog .full{width:100%;min-height:46px}#sicorp-rekey-dialog input{padding:12px;background:var(--soft);color:var(--text);border:1px solid var(--line);border-radius:10px}
 #sicorp-admin-dialog::backdrop{background:var(--canvas);opacity:.95}
 #sicorp-admin-dialog form{display:grid;gap:10px;margin:16px 0}
 #sicorp-admin-dialog input{box-sizing:border-box;width:100%;padding:12px;background:var(--soft);color:var(--text);border:1px solid var(--line);border-radius:12px}

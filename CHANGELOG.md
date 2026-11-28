@@ -2,6 +2,13 @@
 
 Registro técnico externo a la aplicación. Las versiones publicadas se verifican en [GitHub Releases](https://github.com/AdrianZboss/sicorp-ventas/releases). No se incluyen datos de ventas, credenciales ni información personal.
 
+## 2.3.2 — 2026-11-28
+
+- Sustituye la confirmación nativa file:// por un diálogo integrado de transferencia de copia local.
+- Permite corregir la clave anterior en el mismo diálogo sin repetir el inicio de sesión.
+- Conserva la validación de la cuenta y del espacio comercial, el cifrado y las ventas pendientes.
+- Código Android: 32.
+
 ## 2.3.1 — 2026-11-28
 
 - Mejor diagnóstico de contraseña incorrecta y límite de intentos de acceso comercial y administrativo.
