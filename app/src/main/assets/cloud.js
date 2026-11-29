@@ -662,7 +662,7 @@ function paintStores(){
   const available=!!known||!empty(data);const heading=element('div');heading.className='store-card-heading';heading.append(element('strong',names[id]),element('span','Tienda'));btn.append(heading);
   const metrics=element('div');metrics.className='store-card-metrics';for(const [value,label] of [[s.today,'Unidades hoy'],[s.month,'Este mes']]){const metric=element('div');metric.append(element('strong',available?String(value):'…'),element('small',label));metrics.append(metric);}
   const compare=element('span',available?comparison(s):'Consultando rendimiento…');compare.className='store-comparison '+(s.today>s.yesterday?'trend-up':s.today<s.yesterday?'trend-down':'');
-  const foot=element('small',storeWarnings[id]||(known?'Datos disponibles · sincronización automática':'Nube por verificar'));foot.className='store-foot';const action=element('span','Ingresar a la tienda ›');action.className='store-cta';btn.append(metrics,compare,foot,action);
+  const foot=element('small',storeWarnings[id]||(known?'Datos disponibles · sincronización automática':'Nube por verificar'));foot.className='store-foot';const action=element('span',readOnly?'Ver resultados y avances ›':'Ingresar a la tienda ›');action.className='store-cta';btn.append(metrics,compare,foot,action);
   btn.disabled=switching;btn.onclick=()=>chooseStore(id);storeCards.append(btn);
  }
 }
@@ -732,8 +732,61 @@ const previousSales=renderSales;renderSales=function(){previousSales();relabel($
 document.addEventListener('click',ev=>{if(!readOnly)return;const target=ev.target.closest?.('button,input');if(target?.matches('[data-change],#add,#clear,#restore,#minus,#plus,.batch-stepper button,.batch-stepper input,#sicorp-modal-sale-date,#sicorp-move-confirm')){ev.preventDefault();ev.stopImmediatePropagation();}},true);
 const previousVariant=updateVariant;updateVariant=function(){previousVariant();relabel($('modal'));};
 const previousOpen=open;open=function(p){previousOpen(p);if($('modal').open){relabel($('modal'));if(readOnly){$('add').disabled=true;for(const n of $('modal').querySelectorAll('.batch-stepper button,.batch-stepper input,#minus,#plus,#sicorp-modal-sale-date'))n.disabled=true;}}};
+/* Guest landing: commercial results instead of a disabled sales form. */
+const guestResults=element('section');guestResults.id='sicorp-guest-results';guestResults.hidden=true;
+const guestTitle=element('h2','Resultados y avances');
+const guestIntro=element('p','Consulta el rendimiento comercial de esta tienda.');guestIntro.className='muted';
+const guestSummary=element('div');guestSummary.className='guest-summary';
+const guestFilter=element('div');guestFilter.className='guest-filter';
+const guestPeriod=periodSelect.cloneNode(true);guestPeriod.id='sicorp-guest-period';
+const guestLabel=element('label','Período de resultados');guestLabel.htmlFor=guestPeriod.id;
+const guestBody=element('div');guestBody.className='stats-body';
+const guestDetails=element('button','Consultar ventas por fecha ›');guestDetails.type='button';guestDetails.className='full';guestDetails.onclick=()=>{if(unlocked&&readOnly){page('sales');render();}};
+guestFilter.append(guestLabel,guestPeriod);
+guestResults.append(guestTitle,guestIntro,guestSummary,guestFilter,guestBody,guestDetails);$('catalog').append(guestResults);
+const guestNav=document.querySelector('.nav [data-page="catalog"]'),guestNavIcon=guestNav?.querySelector('b'),personalNavIcon=guestNavIcon?.innerHTML;
+const guestNavText=guestNav?.lastChild;
+const salesNav=document.querySelector('.nav [data-page="sales"]'),salesNavText=salesNav?.lastChild,personalSalesText=salesNavText?.nodeValue;
+function paintGuestResults(){
+ guestResults.hidden=!readOnly||!unlocked;
+ if(guestNavText?.nodeType===3)guestNavText.nodeValue=readOnly?'Resultados':'Registrar';
+ if(guestNavIcon)guestNavIcon.innerHTML=readOnly?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l4-4 3 2 5-6"/></svg>':personalNavIcon;
+ if(salesNavText?.nodeType===3)salesNavText.nodeValue=readOnly?'Ventas':personalSalesText;
+ guestSummary.replaceChildren();guestBody.replaceChildren();
+ if(!readOnly||!unlocked)return;
+ guestPeriod.value=periodSelect.value;
+ if(!meta.base){guestSummary.append(element('p','Consultando resultados en la nube…'));guestFilter.hidden=true;guestDetails.hidden=true;return;}
+ guestFilter.hidden=false;guestDetails.hidden=false;
+ const s=statsFor(records);
+ for(const [v,label] of [[s.today,'Unidades hoy'],[s.yesterday,'Unidades ayer'],[s.month,'Unidades este mes']]){
+  const tile=element('div');tile.className='guest-metric';tile.append(element('small',label),element('strong',String(v)));guestSummary.append(tile);
+ }
+ const trend=element('p',comparison(s));trend.className='guest-trend';guestSummary.append(trend);
+ for(const node of analyticsBody.children)guestBody.append(node.cloneNode(true));
+}
+guestPeriod.onchange=()=>{periodSelect.value=guestPeriod.value;paintAnalytics();paintGuestResults();};
+periodSelect.onchange=()=>{paintAnalytics();paintGuestResults();};
+storeStyle.textContent+=`
+ #sicorp-guest-results[hidden]{display:none!important}
+ .sicorp-readonly #catalog > :not(#sicorp-guest-results){display:none!important}
+ .sicorp-readonly .nav [data-page="history"]{display:none!important}
+ #sicorp-guest-results{display:grid;gap:14px}
+ #sicorp-guest-results h2{margin:0;font-size:clamp(24px,5vw,32px);letter-spacing:-.5px}
+ #sicorp-guest-results .guest-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+ #sicorp-guest-results .guest-metric{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}
+ #sicorp-guest-results .guest-metric small{display:block;font-size:12px;color:var(--muted)}
+ #sicorp-guest-results .guest-metric strong{display:block;font-size:28px;margin-top:5px;font-variant-numeric:tabular-nums}
+ #sicorp-guest-results .guest-trend{grid-column:1/-1;margin:0;padding:10px 12px;background:var(--soft);border-radius:12px;font-weight:700;color:var(--text)}
+ #sicorp-guest-results .guest-filter{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted)}
+ #sicorp-guest-results select{background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;max-width:60%}
+ #sicorp-guest-results .store-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ #sicorp-guest-results .store-metric{background:var(--soft);padding:12px;border-radius:12px;min-width:0}
+ #sicorp-guest-results .store-metric strong{font-size:21px;display:block}
+`+storeStyle.textContent.split('\n').filter(line=>line.trim().startsWith('#sicorp-store-stats .')||line.trim().startsWith('#sicorp-store-stats h3')).join('\n').replaceAll('#sicorp-store-stats','#sicorp-guest-results')+`
+ @media(max-width:590px){#sicorp-guest-results .stats-pair{grid-template-columns:1fr}#sicorp-guest-results .guest-metric{padding:10px 8px}#sicorp-guest-results .guest-metric strong{font-size:24px}}
+`;
 const accountMode=element('p','Cuenta invitada · Solo lectura');accountMode.id='sicorp-account-mode';accountMode.hidden=true;accountMode.setAttribute('role','status');document.querySelector('header').append(accountMode);
-const previousRender=render;render=function(){previousRender();document.querySelector('header h1').textContent=names[store];paintAnalytics();paintStores();refreshDateControls();document.documentElement.classList.toggle('sicorp-readonly',readOnly);const catalogHeading=$('catalog').querySelector('h2');if(catalogHeading)catalogHeading.textContent=readOnly?'Consultar catálogo':'Registrar venta';accountMode.hidden=!readOnly;upload.hidden=readOnly;file.hidden=native||readOnly;welcomeSubtitle.textContent=readOnly?'Selecciona una tienda para consultar sus ventas y rendimiento. Acceso de solo lectura.':'Selecciona una tienda para consultar su rendimiento o registrar ventas.';};
+const previousRender=render;render=function(){previousRender();document.querySelector('header h1').textContent=names[store];paintAnalytics();paintStores();refreshDateControls();document.documentElement.classList.toggle('sicorp-readonly',readOnly);const catalogHeading=$('catalog').querySelector('h2');if(catalogHeading)catalogHeading.textContent=readOnly?'Consultar catálogo':'Registrar venta';accountMode.hidden=!readOnly;paintGuestResults();upload.hidden=readOnly;file.hidden=native||readOnly;welcomeSubtitle.textContent=readOnly?'Selecciona una tienda para consultar sus resultados, estadísticas y avances.':'Selecciona una tienda para consultar su rendimiento o registrar ventas.';};
 const originalRestore=$('restore').onclick;
 $('backup').onclick=()=>copy(JSON.stringify({version:2,store,records}));
 $('restore').onclick=()=>{if(readOnly){notify('Cuenta invitada: solo lectura.');return;}const input=$('restoretext'),original=input.value;try{const data=JSON.parse(original);if(!((data.version===1&&store==='deprati')||(data.version===2&&data.store===store)))throw Error();input.value=JSON.stringify({version:1,records:data.records});originalRestore();}catch{notify('Respaldo inválido o de otra tienda.');}finally{input.value=original;}};

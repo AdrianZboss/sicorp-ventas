@@ -2,6 +2,13 @@
 
 Registro técnico externo a la aplicación. Las versiones publicadas se verifican en [GitHub Releases](https://github.com/AdrianZboss/sicorp-ventas/releases). No se incluyen datos de ventas, credenciales ni información personal.
 
+## 2.4.4 (2026-11-28)
+
+- Vista invitada centrada en resultados: unidades de hoy, ayer y mes, comparación, evolución, ranking y filtros de período.
+- Sustituye el registro visual por un panel de consulta; mantiene las ventas por fecha y el selector de tiendas.
+- Conserva el flujo comercial personal y los permisos de servidor. Añade pruebas de interfaz invitada.
+- Código Android: 37.
+
 ## 2.4.3 — 2026-11-28
 
 - Modo invitado explícito: oculta controles de cantidades, alta, edición, eliminación y restauración de ventas, conservando navegación y fichas de producto.
