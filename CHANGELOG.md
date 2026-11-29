@@ -2,6 +2,12 @@
 
 Registro técnico externo a la aplicación. Las versiones publicadas se verifican en [GitHub Releases](https://github.com/AdrianZboss/sicorp-ventas/releases). No se incluyen datos de ventas, credenciales ni información personal.
 
+## 2.4.6 (2026-11-28)
+
+- Panel de últimas cinco ventas registradas por tienda, hora de Ecuador, cantidades y medidas cuando están disponibles.
+- Las ventas nuevas conservan detalles de productos; registros históricos sin detalles se muestran sin inventar referencias.
+- Código Android: 39. Mantiene el acceso invitado de solo lectura.
+
 ## 2.4.5 (2026-11-28)
 
 - Microanimaciones compartidas para inicio de sesión, selector de tiendas, navegación, botones, diálogos, catálogo, gráficas y cambio de tema.

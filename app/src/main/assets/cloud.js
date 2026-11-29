@@ -49,11 +49,21 @@ let store='deprati',stores={deprati:fresh(),pycca:fresh()},switching=false,reque
 function capture(){stores[store]={records:canonical(records),meta:clone(meta)};}
 function resetStores(){store='deprati';stores={deprati:fresh(),pycca:fresh()};switching=false;requestedStore=null;storeWarnings={};}
 function loadStore(id){store=id;records=clone(stores[id].records);meta=clone(stores[id].meta);meta.owner=owner;last=clone(records);}
+function registrationItems(items,units){
+ if(!Array.isArray(items)||!items.length)return null;
+ const seen=new Set();let count=0;const result=[];
+ for(const item of items){
+  const id=String(item?.id),v=item?.v,q=item?.q,p=catalog.find(x=>String(x.id)===id);
+  if(!p||!Number.isInteger(v)||!p.variants[v]||!Number.isSafeInteger(q)||q<1||q>999999||seen.has(id+'|'+v))return null;
+  seen.add(id+'|'+v);count+=q;result.push({id,v,q});
+ }
+ return count===units?result:null;
+}
 function eventList(v){
  if(v==null)return [];
  if(!Array.isArray(v))throw Error('Registro de horas inválido');
  const seen=new Set();
- return v.map(x=>{if(!x||typeof x.id!=='string'||!/^[0-9a-f-]{36}$/.test(x.id)||seen.has(x.id)||!/^\d{4}-\d{2}-\d{2}$/.test(x.sale_date)||!Number.isFinite(Date.parse(x.registered_at))||!Number.isSafeInteger(x.units)||x.units<1)throw Error('Registro de horas inválido');seen.add(x.id);return {id:x.id,sale_date:x.sale_date,registered_at:new Date(x.registered_at).toISOString(),units:x.units};});
+ return v.map(x=>{if(!x||typeof x.id!=='string'||!/^[0-9a-f-]{36}$/.test(x.id)||seen.has(x.id)||!/^\d{4}-\d{2}-\d{2}$/.test(x.sale_date)||!Number.isFinite(Date.parse(x.registered_at))||!Number.isSafeInteger(x.units)||x.units<1)throw Error('Registro de horas inválido');seen.add(x.id);return {id:x.id,sale_date:x.sale_date,registered_at:new Date(x.registered_at).toISOString(),units:x.units,...(registrationItems(x.items,x.units)?{items:registrationItems(x.items,x.units)}:{})};});
 }
 function mergeEvents(...groups){return [...new Map(groups.flat().map(x=>[x.id,x])).values()].sort((a,b)=>b.registered_at.localeCompare(a.registered_at)).slice(0,250);}
 function readStore(v){return v?{records:canonical(v.records||{}),meta:validMeta(v.meta||{})}:fresh();}
@@ -436,7 +446,7 @@ window.sicorpEvidenceResult=(ok,message)=>{if(session){evidenceStatus(message);i
 persist=function(event){
  if(readOnly){rollbackLocal();notify('Cuenta invitada: solo lectura.');return false;}
  if(!unlocked||locking||switching||(idleDeadline&&idleNow()>=idleDeadline)){checkIdle();rollbackLocal();notify('Inicia sesión para guardar.');return false;}
- const previous=clone(meta);if(event&&event.kind==='registration'){const item={id:uuid(),sale_date:day,registered_at:new Date().toISOString(),units:event.units};meta.events=[...(meta.events||[]),item];meta.eventLog=mergeEvents(meta.eventLog||[],[item]);}
+ const previous=clone(meta);if(event&&event.kind==='registration'){const item={id:uuid(),sale_date:day,registered_at:new Date().toISOString(),units:event.units,...(registrationItems(event.items,event.units)?{items:registrationItems(event.items,event.units)}:{})};meta.events=[...(meta.events||[]),item];meta.eventLog=mergeEvents(meta.eventLog||[],[item]);}
  if(!save()){meta=previous;rollbackLocal();notify('No se pudo guardar el historial.');return false;}
  if(native){status('Guardado localmente · sincronización pendiente');setTimeout(sync,0);}
  else {status('Guardando copia local cifrada…');flushVault().then(()=>{if(unlocked){status('Copia local guardada · sincronización pendiente');sync();}}).catch(()=>notify('No se confirmó el guardado local. No cierres esta pestaña.'));}
@@ -495,7 +505,7 @@ logoutButton.onclick=()=>endSession(false);
 setInterval(()=>{if(unlocked&&!conflict)sync();},12000);window.addEventListener('online',()=>{if(unlocked)sync();});window.addEventListener('offline',()=>{if(unlocked)status('Sin conexión · guardado local activo');});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&unlocked&&!locking)sync();});
 
 
- const hoursPath=id=>'/rest/v1/sicorp_registration_events?select=id,registered_at,sale_date,units&store=eq.'+id+'&order=registered_at.desc&limit=250';
+ const hoursPath=id=>'/rest/v1/sicorp_registration_events?select=id,registered_at,sale_date,units,items&store=eq.'+id+'&order=registered_at.desc&limit=250';
  async function commitStore(id,p){const args={p_expected:p.expected,p_records:p.records,p_request:p.id};return p.events?.length?request('/rest/v1/rpc/sicorp_sync_with_events','POST',{...args,p_store:id,p_events:p.events}):request(id==='pycca'?'/rest/v1/rpc/sicorp_pycca_sync_commit':'/rest/v1/rpc/sicorp_sync_commit','POST',args);}
  function removeSent(m,p){const ids=new Set((p.events||[]).map(x=>x.id));m.events=(m.events||[]).filter(x=>!ids.has(x.id));}
  async function fetchHours(id,m,e){
@@ -737,13 +747,35 @@ const guestResults=element('section');guestResults.id='sicorp-guest-results';gue
 const guestTitle=element('h2','Resultados y avances');
 const guestIntro=element('p','Consulta el rendimiento comercial de esta tienda.');guestIntro.className='muted';
 const guestSummary=element('div');guestSummary.className='guest-summary';
+ const guestRecent=element('section');guestRecent.id='sicorp-guest-recent';guestRecent.className='stats-panel';
+ const recentFormat=new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ function paintGuestRecent(){
+  guestRecent.replaceChildren(element('h3','Últimas ventas agregadas'));
+  const description=element('p','Hora de registro · Ecuador (UTC-5)');description.className='stats-note';guestRecent.append(description);
+  const rows=(meta.eventLog||[]).slice().sort((a,b)=>b.registered_at.localeCompare(a.registered_at)).slice(0,5);
+  if(!rows.length){guestRecent.append(element('p','No hay registros recientes disponibles.'));return;}
+  for(const event of rows){
+   const row=element('div');row.className='recent-sale';
+   const date=new Date(event.registered_at),stamp=element('div');stamp.className='recent-time';
+   stamp.append(element('strong',recentFormat.format(date)),element('small',fmtDay(ecuadorDate(date))));
+   const detail=element('div');detail.className='recent-detail';
+   for(const item of event.items||[]){
+    const p=catalog.find(x=>String(x.id)===item.id),v=p?.variants[item.v];
+    if(p&&v){const name=store==='pycca'?p.name.replace(/deconova/ig,'Stylo'):p.name;detail.append(element('strong',item.q+' × '+name+(v.size?' · '+v.size:'')));}
+   }
+   if(!detail.children.length)detail.append(element('strong',event.units+' unidad'+(event.units===1?' registrada':'es registradas')),element('small','Detalle del producto no disponible'));
+   if(ecuadorDate(date)!==event.sale_date)detail.append(element('small','Fecha de venta: '+fmtDay(event.sale_date)));
+   row.append(stamp,detail);guestRecent.append(row);
+  }
+ }
+
 const guestFilter=element('div');guestFilter.className='guest-filter';
 const guestPeriod=periodSelect.cloneNode(true);guestPeriod.id='sicorp-guest-period';
 const guestLabel=element('label','Período de resultados');guestLabel.htmlFor=guestPeriod.id;
 const guestBody=element('div');guestBody.className='stats-body';
 const guestDetails=element('button','Consultar ventas por fecha ›');guestDetails.type='button';guestDetails.className='full';guestDetails.onclick=()=>{if(unlocked&&readOnly){page('sales');render();}};
 guestFilter.append(guestLabel,guestPeriod);
-guestResults.append(guestTitle,guestIntro,guestSummary,guestFilter,guestBody,guestDetails);$('catalog').append(guestResults);
+guestResults.append(guestTitle,guestIntro,guestRecent,guestSummary,guestFilter,guestBody,guestDetails);$('catalog').append(guestResults);
 const guestNav=document.querySelector('.nav [data-page="catalog"]'),guestNavIcon=guestNav?.querySelector('b'),personalNavIcon=guestNavIcon?.innerHTML;
 const guestNavText=guestNav?.lastChild;
 const salesNav=document.querySelector('.nav [data-page="sales"]'),salesNavText=salesNav?.lastChild,personalSalesText=salesNavText?.nodeValue;
@@ -752,9 +784,10 @@ function paintGuestResults(){
  if(guestNavText?.nodeType===3)guestNavText.nodeValue=readOnly?'Resultados':'Registrar';
  if(guestNavIcon)guestNavIcon.innerHTML=readOnly?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l4-4 3 2 5-6"/></svg>':personalNavIcon;
  if(salesNavText?.nodeType===3)salesNavText.nodeValue=readOnly?'Ventas':personalSalesText;
- guestSummary.replaceChildren();guestBody.replaceChildren();
+ guestSummary.replaceChildren();guestBody.replaceChildren();guestRecent.replaceChildren();
  if(!readOnly||!unlocked)return;
  guestPeriod.value=periodSelect.value;
+ guestRecent.hidden=!meta.base;if(meta.base)paintGuestRecent();
  if(!meta.base){guestSummary.append(element('p','Consultando resultados en la nube…'));guestFilter.hidden=true;guestDetails.hidden=true;return;}
  guestFilter.hidden=false;guestDetails.hidden=false;
  const s=statsFor(records);
@@ -772,6 +805,11 @@ storeStyle.textContent+=`
  .sicorp-readonly .nav [data-page="history"]{display:none!important}
  #sicorp-guest-results{display:grid;gap:14px}
  #sicorp-guest-results h2{margin:0;font-size:clamp(24px,5vw,32px);letter-spacing:-.5px}
+ #sicorp-guest-recent[hidden]{display:none!important}
+ #sicorp-guest-recent .recent-sale{display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--line);align-items:start}
+ #sicorp-guest-recent .recent-time strong{font-size:19px;font-variant-numeric:tabular-nums}
+ #sicorp-guest-recent .recent-time small,#sicorp-guest-recent .recent-detail small{display:block;font-size:12px;color:var(--muted);margin-top:3px}
+ #sicorp-guest-recent .recent-detail strong{display:block;font-size:14px;overflow-wrap:anywhere}
  #sicorp-guest-results .guest-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
  #sicorp-guest-results .guest-metric{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}
  #sicorp-guest-results .guest-metric small{display:block;font-size:12px;color:var(--muted)}
