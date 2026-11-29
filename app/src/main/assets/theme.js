@@ -49,3 +49,68 @@ html[data-sicorp-theme="dark"] dialog::backdrop{background:#000a}
   button.addEventListener('click',()=>apply(current==='dark'?'light':'dark',true));
   apply(current,false);
 })();
+
+/* SICORP Motion: presentation only, shared by Android and Web. */
+(function(){
+ 'use strict';
+ if(document.getElementById('sicorp-motion-style'))return;
+ const style=document.createElement('style');style.id='sicorp-motion-style';
+ style.textContent=`
+ @media (prefers-reduced-motion: no-preference){
+  html[data-sicorp-theme]{--motion-fast:150ms;--motion-standard:240ms;--motion-enter:320ms;--motion-ease:cubic-bezier(.2,.8,.2,1)}
+  @keyframes sicorp-rise{from{opacity:.65;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes sicorp-dialog-in{from{opacity:.7;scale:.985;translate:0 8px}to{opacity:1;scale:1;translate:0 0}}
+  @keyframes sicorp-fade{from{opacity:.55}to{opacity:1}}
+  @keyframes sicorp-grow{from{transform:scaleX(.04)}to{transform:scaleX(1)}}
+  @keyframes sicorp-confirm{0%{scale:.94}65%{scale:1.025}100%{scale:1}}
+  html[data-sicorp-theme] body,html[data-sicorp-theme] header,html[data-sicorp-theme] .card,
+  html[data-sicorp-theme] .nav,html[data-sicorp-theme] .product,html[data-sicorp-theme] dialog,
+  html[data-sicorp-theme] .report,html[data-sicorp-theme] .store-metric,
+  html[data-sicorp-theme] .guest-metric,html[data-sicorp-theme] .stats-panel{
+   transition:background-color var(--motion-standard) ease,color var(--motion-standard) ease,border-color var(--motion-fast) ease,box-shadow var(--motion-fast) ease;
+  }
+  html[data-sicorp-theme] button,html[data-sicorp-theme] .product,html[data-sicorp-theme] .family-toggle{
+   transition:scale var(--motion-fast) var(--motion-ease),background-color var(--motion-fast) ease,color var(--motion-fast) ease,border-color var(--motion-fast) ease,box-shadow var(--motion-fast) ease;
+  }
+  html[data-sicorp-theme] button:not(:disabled):active{scale:.97}
+  html[data-sicorp-theme] .product:active{scale:.985}
+  html[data-sicorp-theme] input,html[data-sicorp-theme] select,html[data-sicorp-theme] textarea{transition:border-color var(--motion-fast) ease,box-shadow var(--motion-fast) ease,background-color var(--motion-standard) ease,color var(--motion-standard) ease}
+  html[data-sicorp-theme] .nav b{transition:background-color var(--motion-standard) ease,scale var(--motion-standard) var(--motion-ease)}
+  html[data-sicorp-theme] .nav .active b{scale:1.06}
+  html[data-sicorp-theme] dialog[open]{animation:sicorp-dialog-in var(--motion-enter) var(--motion-ease) both}
+  html[data-sicorp-theme] dialog[open]::backdrop{animation:sicorp-fade var(--motion-standard) ease both}
+  #sicorp-cloud-login[open] .login-mark{animation:sicorp-confirm 420ms var(--motion-ease) both}
+  #sicorp-cloud-login[open] .login-brand,#sicorp-cloud-login[open] .login-welcome{animation:sicorp-rise var(--motion-enter) var(--motion-ease) both}
+  #sicorp-store-selector[open] .welcome-stores>button{animation:sicorp-rise var(--motion-enter) var(--motion-ease) both}
+  #sicorp-store-selector[open] .welcome-stores>button:nth-child(2){animation-delay:55ms}
+  #sicorp-store-stats[open] .stats-panel,#sicorp-guest-results:not([hidden]) .guest-metric{animation:sicorp-rise var(--motion-enter) var(--motion-ease) both}
+  #sicorp-guest-results .guest-metric:nth-child(2){animation-delay:35ms}
+  #sicorp-guest-results .guest-metric:nth-child(3){animation-delay:70ms}
+  .stats-track i{transform-origin:left center;animation:sicorp-grow 480ms var(--motion-ease) both;transition:width var(--motion-standard) var(--motion-ease)}
+  .family-grid:not([hidden]),.frequent-grid{animation:sicorp-fade var(--motion-standard) ease both}
+  #modal .batch-row{transition:background-color var(--motion-fast) ease,border-color var(--motion-fast) ease,box-shadow var(--motion-fast) ease}
+  #modal .batch-row.selected{animation:sicorp-confirm 200ms var(--motion-ease)}
+  html[data-sicorp-theme] .photo-strip img,html[data-sicorp-theme] .product img{transition:filter var(--motion-standard) ease,scale var(--motion-standard) var(--motion-ease)}
+  .sicorp-motion-page{animation:sicorp-rise var(--motion-standard) var(--motion-ease) both}
+  .sicorp-motion-copy{animation:sicorp-confirm var(--motion-standard) var(--motion-ease)}
+  @media (hover:hover) and (pointer:fine){
+   html[data-sicorp-theme] .product:hover,html[data-sicorp-theme] .frequent-item:hover,html[data-sicorp-theme] #sicorp-store-selector .welcome-stores>button:hover{border-color:var(--focus);box-shadow:0 4px 14px #0001;scale:1.012}
+   html[data-sicorp-theme] .product:hover img{scale:1.025}
+  }
+ }
+ @media (prefers-reduced-motion: reduce){
+  html[data-sicorp-theme] *,html[data-sicorp-theme] *::before,html[data-sicorp-theme] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+ }
+ `;
+ document.head.appendChild(style);
+ const reduced=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+ function pulse(node,name){if(!node||reduced())return;node.classList.remove(name);void node.offsetWidth;node.classList.add(name);node.addEventListener('animationend',()=>node.classList.remove(name),{once:true});}
+ // Visual feedback only; never intercept clicks, change data or assert a successful save.
+ document.addEventListener('click',e=>{
+  const button=e.target.closest?.('button');
+  if(!button||button.disabled)return;
+  const tab=button.closest('.nav [data-page]');
+  if(tab)requestAnimationFrame(()=>{const section=document.getElementById(tab.dataset.page);if(section&&section.getClientRects().length)pulse(section,'sicorp-motion-page');});
+  if(/^(copiar|copiado)/i.test(button.textContent.trim()))pulse(button,'sicorp-motion-copy');
+ },{passive:true});
+})();

@@ -2,6 +2,12 @@
 
 Registro técnico externo a la aplicación. Las versiones publicadas se verifican en [GitHub Releases](https://github.com/AdrianZboss/sicorp-ventas/releases). No se incluyen datos de ventas, credenciales ni información personal.
 
+## 2.4.5 (2026-11-28)
+
+- Microanimaciones compartidas para inicio de sesión, selector de tiendas, navegación, botones, diálogos, catálogo, gráficas y cambio de tema.
+- Respeta la preferencia de movimiento reducido del sistema; no cambia permisos, registros ni sincronización.
+- Código Android: 38.
+
 ## 2.4.4 (2026-11-28)
 
 - Vista invitada centrada en resultados: unidades de hoy, ayer y mes, comparación, evolución, ranking y filtros de período.
