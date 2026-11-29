@@ -3,7 +3,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
 (async()=>{
  const browser=await chromium.launch({headless:true});
  try{
-  const ctx=await browser.newContext({viewport:{width:390,height:844}});
+  const ctx=await browser.newContext({viewport:{width:390,height:844},timezoneId:'America/Guayaquil'});
   const user={id:'4ffbb42a-a85e-4ace-94d0-78dba234deab',app_metadata:{sicorp_commercial:true,sicorp_workspace:'bffbb42a-a85e-4ace-94d0-78dba234deab'}};
   let remote={},revision=0,commits=0,pycca={},pyccaRevision=0,events={deprati:[],pycca:[]};
   const guest={id:user.app_metadata.sicorp_workspace,app_metadata:{sicorp_admin:true}},control={id:'cffbb42a-a85e-4ace-94d0-78dba234deab',app_metadata:{sicorp_control:true}};
@@ -54,6 +54,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   await f.locator('#sicorp-stats-entry').click();
   await f.locator('#sicorp-store-stats[open]').waitFor();
   assert.equal(await f.locator('#sicorp-store-stats').getByRole('heading',{name:'Productos más vendidos'}).count(),1);
+  assert.equal(await f.locator('#sicorp-store-stats .sicorp-insight').isVisible(),true);
+  assert.equal(await f.locator('#sicorp-personal-insight').count(),1);
   await f.locator('#sicorp-stats-period').selectOption('7');
   await f.locator('#sicorp-store-stats').getByRole('button',{name:'Cerrar',exact:true}).click();
   await f.locator('#sicorp-store-nav').click();

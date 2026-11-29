@@ -2,6 +2,13 @@
 
 Registro técnico externo a la aplicación. Las versiones publicadas se verifican en [GitHub Releases](https://github.com/AdrianZboss/sicorp-ventas/releases). No se incluyen datos de ventas, credenciales ni información personal.
 
+## 2.4.8 (2026-11-28)
+
+- Analista comercial compartido entre inicio personal, resultados de invitado y estadísticas, para ambas tiendas.
+- Conserva el análisis local, sin duplicarlo en Resultados ni modificar permisos.
+- Pruebas configuradas con zona horaria Ecuador para fechas comerciales.
+- Código Android: 41.
+
 ## 2.4.7 (2026-11-28)
 
 - Analista comercial local en Resultados: interpreta unidades de hoy frente a ayer, último registro disponible y referencia destacada.

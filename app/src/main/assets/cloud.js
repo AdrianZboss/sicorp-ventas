@@ -660,7 +660,8 @@ function paintAnalytics(){
  const pair=element('div');pair.className='stats-pair';pair.append(panel('Categorías',rank(categories).slice(0,12)),panel('Medidas',rank(sizes).slice(0,12)));
  const pair2=element('div');pair2.className='stats-pair';pair2.append(panel('Días de la semana',rank(weekdays)),panel('Horas de registro', [...byHour].sort(([a],[b])=>a.localeCompare(b)), 'Unidades registradas por hora de Ecuador. Solo eventos disponibles (hasta 250 recientes), no horas de venta históricas. Las correcciones no se contabilizan como registros nuevos.'));
  const logNote=element('p','Estadísticas de unidades, no de facturación ni margen. Los datos se actualizan con la sincronización de la tienda.');logNote.className='stats-note';
- analyticsBody.replaceChildren(summary,metrics,panel(period==='all'?'Evolución mensual':'Evolución diaria',timeline,period==='all'?'Hasta 24 meses con registros.':''),panel('Productos más vendidos',rank(products).slice(0,10),'Ranking por unidades en el período seleccionado.'),pair,pair2,logNote);
+ const analyst=element('section');analyst.className='stats-panel sicorp-insight';if(meta.base||!empty(records))paintGuestInsight(statsFor(records),analyst);else analyst.hidden=true;
+ analyticsBody.replaceChildren(analyst,summary,metrics,panel(period==='all'?'Evolución mensual':'Evolución diaria',timeline,period==='all'?'Hasta 24 meses con registros.':''),panel('Productos más vendidos',rank(products).slice(0,10),'Ranking por unidades en el período seleccionado.'),pair,pair2,logNote);
 }
 function paintStores(){
  if(!unlocked||!storeDialog.open)return;
@@ -747,7 +748,8 @@ const guestResults=element('section');guestResults.id='sicorp-guest-results';gue
 const guestTitle=element('h2','Resultados y avances');
 const guestIntro=element('p','Consulta el rendimiento comercial de esta tienda.');guestIntro.className='muted';
 const guestSummary=element('div');guestSummary.className='guest-summary';
- const guestInsight=element('section');guestInsight.id='sicorp-guest-insight';guestInsight.className='stats-panel';
+ const guestInsight=element('section');guestInsight.id='sicorp-guest-insight';guestInsight.className='stats-panel sicorp-insight';
+ const personalInsight=element('section');personalInsight.id='sicorp-personal-insight';personalInsight.className='card sicorp-insight';personalInsight.hidden=true;$('catalog').prepend(personalInsight);
 function commercialInsight(s,data,events,now=new Date()){
  const today=ecuadorDate(now), yesterday=shiftDate(today,-1);
  const unit=n=>n+' '+(n===1?'unidad':'unidades');
@@ -781,16 +783,16 @@ function commercialInsight(s,data,events,now=new Date()){
  const top=[...rank].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'es'))[0];
  return {tone,headline,detail,question,recent,leader:top?'Referencia destacada de hoy: '+top[0]+' ('+unit(top[1])+').':''};
 }
-function paintGuestInsight(s){
+function paintGuestInsight(s,target=guestInsight){
  const insight=commercialInsight(s,records,meta.eventLog||[]);
- guestInsight.dataset.tone=insight.tone;
+ target.dataset.tone=insight.tone;
  const label=element('p','ANALISTA COMERCIAL');label.className='insight-kicker';
  const heading=element('h3',insight.headline),body=element('p',insight.detail),recent=element('p',insight.recent),question=element('p',insight.question);
  recent.className='insight-recent';question.className='insight-question';
  const note=element('p','Análisis automático basado en los registros disponibles; no conoce las causas de las variaciones.');note.className='stats-note';
- guestInsight.replaceChildren(label,heading,body,recent);
- if(insight.leader)guestInsight.append(element('p',insight.leader));
- guestInsight.append(question,note);
+ target.replaceChildren(label,heading,body,recent);
+ if(insight.leader)target.append(element('p',insight.leader));
+ target.append(question,note);
 }
  const guestRecent=element('section');guestRecent.id='sicorp-guest-recent';guestRecent.className='stats-panel';
  const recentFormat=new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -840,7 +842,7 @@ function paintGuestResults(){
   const tile=element('div');tile.className='guest-metric';tile.append(element('small',label),element('strong',String(v)));guestSummary.append(tile);
  }
  const trend=element('p',comparison(s));trend.className='guest-trend';guestSummary.append(trend);
- for(const node of analyticsBody.children)guestBody.append(node.cloneNode(true));
+ for(const node of analyticsBody.children)if(!node.classList.contains('sicorp-insight'))guestBody.append(node.cloneNode(true));
 }
 guestPeriod.onchange=()=>{periodSelect.value=guestPeriod.value;paintAnalytics();paintGuestResults();};
 periodSelect.onchange=()=>{paintAnalytics();paintGuestResults();};
@@ -850,16 +852,16 @@ storeStyle.textContent+=`
  .sicorp-readonly .nav [data-page="history"]{display:none!important}
  #sicorp-guest-results{display:grid;gap:14px}
  #sicorp-guest-results h2{margin:0;font-size:clamp(24px,5vw,32px);letter-spacing:-.5px}
- #sicorp-guest-recent[hidden],#sicorp-guest-insight[hidden]{display:none!important}
- #sicorp-guest-insight{border-inline-start:4px solid var(--accent)}
- #sicorp-guest-insight[data-tone="positive"]{border-inline-start-color:#40866b}
- #sicorp-guest-insight[data-tone="attention"]{border-inline-start-color:#b58a43}
- #sicorp-guest-insight .insight-kicker{margin:0 0 6px;font-size:10px;letter-spacing:1.15px;font-weight:800;color:var(--muted)}
- #sicorp-guest-insight h3{font-size:19px;line-height:1.3;margin:0 0 8px}
- #sicorp-guest-insight p:not(.insight-kicker){font-size:13px;line-height:1.5;margin:8px 0}
- #sicorp-guest-insight .insight-recent{font-variant-numeric:tabular-nums;font-weight:650}
- #sicorp-guest-insight .insight-question{background:var(--soft);padding:10px;border-radius:10px}
- #sicorp-guest-insight .stats-note{font-size:11px!important}
+ #sicorp-guest-recent[hidden],.sicorp-insight[hidden]{display:none!important}
+ .sicorp-insight{border-inline-start:4px solid var(--accent)}
+ .sicorp-insight[data-tone="positive"]{border-inline-start-color:#40866b}
+ .sicorp-insight[data-tone="attention"]{border-inline-start-color:#b58a43}
+ .sicorp-insight .insight-kicker{margin:0 0 6px;font-size:10px;letter-spacing:1.15px;font-weight:800;color:var(--muted)}
+ .sicorp-insight h3{font-size:19px;line-height:1.3;margin:0 0 8px}
+ .sicorp-insight p:not(.insight-kicker){font-size:13px;line-height:1.5;margin:8px 0}
+ .sicorp-insight .insight-recent{font-variant-numeric:tabular-nums;font-weight:650}
+ .sicorp-insight .insight-question{background:var(--soft);padding:10px;border-radius:10px}
+ .sicorp-insight .stats-note{font-size:11px!important}
  #sicorp-guest-recent .recent-sale{display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--line);align-items:start}
  #sicorp-guest-recent .recent-time strong{font-size:19px;font-variant-numeric:tabular-nums}
  #sicorp-guest-recent .recent-time small,#sicorp-guest-recent .recent-detail small{display:block;font-size:12px;color:var(--muted);margin-top:3px}
@@ -878,7 +880,7 @@ storeStyle.textContent+=`
  @media(max-width:590px){#sicorp-guest-results .stats-pair{grid-template-columns:1fr}#sicorp-guest-results .guest-metric{padding:10px 8px}#sicorp-guest-results .guest-metric strong{font-size:24px}}
 `;
 const accountMode=element('p','Cuenta invitada · Solo lectura');accountMode.id='sicorp-account-mode';accountMode.hidden=true;accountMode.setAttribute('role','status');document.querySelector('header').append(accountMode);
-const previousRender=render;render=function(){previousRender();document.querySelector('header h1').textContent=names[store];paintAnalytics();paintStores();refreshDateControls();document.documentElement.classList.toggle('sicorp-readonly',readOnly);const catalogHeading=$('catalog').querySelector('h2');if(catalogHeading)catalogHeading.textContent=readOnly?'Consultar catálogo':'Registrar venta';accountMode.hidden=!readOnly;paintGuestResults();upload.hidden=readOnly;file.hidden=native||readOnly;welcomeSubtitle.textContent=readOnly?'Selecciona una tienda para consultar sus resultados, estadísticas y avances.':'Selecciona una tienda para consultar su rendimiento o registrar ventas.';};
+const previousRender=render;render=function(){previousRender();document.querySelector('header h1').textContent=names[store];paintAnalytics();paintStores();refreshDateControls();document.documentElement.classList.toggle('sicorp-readonly',readOnly);const catalogHeading=$('catalog').querySelector('h2');if(catalogHeading)catalogHeading.textContent=readOnly?'Consultar catálogo':'Registrar venta';accountMode.hidden=!readOnly;personalInsight.hidden=!unlocked||readOnly||(!meta.base&&empty(records));personalInsight.replaceChildren();if(!personalInsight.hidden)paintGuestInsight(statsFor(records),personalInsight);paintGuestResults();upload.hidden=readOnly;file.hidden=native||readOnly;welcomeSubtitle.textContent=readOnly?'Selecciona una tienda para consultar sus resultados, estadísticas y avances.':'Selecciona una tienda para consultar su rendimiento o registrar ventas.';};
 const originalRestore=$('restore').onclick;
 $('backup').onclick=()=>copy(JSON.stringify({version:2,store,records}));
 $('restore').onclick=()=>{if(readOnly){notify('Cuenta invitada: solo lectura.');return;}const input=$('restoretext'),original=input.value;try{const data=JSON.parse(original);if(!((data.version===1&&store==='deprati')||(data.version===2&&data.store===store)))throw Error();input.value=JSON.stringify({version:1,records:data.records});originalRestore();}catch{notify('Respaldo inválido o de otra tienda.');}finally{input.value=original;}};
