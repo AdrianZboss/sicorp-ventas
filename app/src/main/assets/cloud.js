@@ -747,6 +747,51 @@ const guestResults=element('section');guestResults.id='sicorp-guest-results';gue
 const guestTitle=element('h2','Resultados y avances');
 const guestIntro=element('p','Consulta el rendimiento comercial de esta tienda.');guestIntro.className='muted';
 const guestSummary=element('div');guestSummary.className='guest-summary';
+ const guestInsight=element('section');guestInsight.id='sicorp-guest-insight';guestInsight.className='stats-panel';
+function commercialInsight(s,data,events,now=new Date()){
+ const today=ecuadorDate(now), yesterday=shiftDate(today,-1);
+ const unit=n=>n+' '+(n===1?'unidad':'unidades');
+ const hour=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Guayaquil',hour:'2-digit',hourCycle:'h23'}).format(now);
+ const h=Number(hour);let tone='neutral',headline='',detail='',question='';
+ if(s.today===0){
+  tone=h>=15&&h<19?'attention':'neutral';
+  headline=h<10?'El día comercial está por comenzar':h>=19?'Hoy no hay ventas registradas':'Todavía no hay ventas registradas hoy';
+  detail=s.yesterday>0?'Ayer se registraron '+unit(s.yesterday)+'. Hoy aún no hay unidades en el sistema.':'Tampoco hay unidades registradas ayer. La ausencia de registros no demuestra que no haya ventas.';
+  question=h<10?'¿Qué referencias podrían tener mayor demanda hoy?':'¿Hay ventas pendientes de registrar o alguna dificultad con el inventario, la demanda o las promociones? Los datos no permiten determinar la causa.';
+ }else if(s.today>s.yesterday){
+  tone='positive';headline=s.yesterday===0?'El día ya tiene movimiento':'Buen avance frente a ayer';
+  detail='Hoy van '+unit(s.today)+(s.yesterday>0?', '+unit(s.today-s.yesterday)+' más que ayer.':'; ayer no hubo unidades registradas.');
+  question='¿Qué productos o condiciones comerciales están contribuyendo al resultado?';
+ }else if(s.today===s.yesterday){
+  headline='El resultado de hoy iguala al de ayer';detail='Ambos días tienen '+unit(s.today)+' registradas.';question='¿Hay oportunidades para superar ese resultado?';
+ }else{
+  tone=h>=15?'attention':'neutral';headline='Hoy todavía está por debajo de ayer';
+  detail='Se han registrado '+unit(s.today)+' frente a '+unit(s.yesterday)+' de ayer. Faltan '+unit(s.yesterday-s.today)+' para igualar su total.';
+  question='¿Quedan oportunidades comerciales o registros pendientes? Se compara con el total de ayer, no con la misma hora.';
+ }
+ const last=(events||[]).filter(e=>Number.isFinite(Date.parse(e.registered_at))&&Date.parse(e.registered_at)<=now.getTime()).slice().sort((a,b)=>b.registered_at.localeCompare(a.registered_at))[0];
+ let recent='No hay una hora de registro disponible. No se puede calcular el intervalo.';
+ if(last){
+  const date=new Date(last.registered_at),mins=Math.floor((now-date)/60000);
+  const elapsed=mins<1?'hace menos de un minuto':mins<60?'hace '+mins+' min':mins<1440?'hace '+Math.floor(mins/60)+' h '+(mins%60)+' min':'hace '+Math.floor(mins/1440)+' día(s)';
+  const time=new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);
+  recent='Último registro disponible: '+(ecuadorDate(date)===today?'hoy':ecuadorDate(date)===yesterday?'ayer':fmtDay(ecuadorDate(date)))+' a las '+time+', '+unit(last.units)+' ('+elapsed+').';
+ }
+ const rank=new Map();for(const item of data[today]||[]){const p=catalog.find(x=>String(x.id)===String(item.id));if(p){const name=stylo(p.name);rank.set(name,(rank.get(name)||0)+item.q);}}
+ const top=[...rank].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'es'))[0];
+ return {tone,headline,detail,question,recent,leader:top?'Referencia destacada de hoy: '+top[0]+' ('+unit(top[1])+').':''};
+}
+function paintGuestInsight(s){
+ const insight=commercialInsight(s,records,meta.eventLog||[]);
+ guestInsight.dataset.tone=insight.tone;
+ const label=element('p','ANALISTA COMERCIAL');label.className='insight-kicker';
+ const heading=element('h3',insight.headline),body=element('p',insight.detail),recent=element('p',insight.recent),question=element('p',insight.question);
+ recent.className='insight-recent';question.className='insight-question';
+ const note=element('p','Análisis automático basado en los registros disponibles; no conoce las causas de las variaciones.');note.className='stats-note';
+ guestInsight.replaceChildren(label,heading,body,recent);
+ if(insight.leader)guestInsight.append(element('p',insight.leader));
+ guestInsight.append(question,note);
+}
  const guestRecent=element('section');guestRecent.id='sicorp-guest-recent';guestRecent.className='stats-panel';
  const recentFormat=new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
  function paintGuestRecent(){
@@ -775,7 +820,7 @@ const guestLabel=element('label','Período de resultados');guestLabel.htmlFor=gu
 const guestBody=element('div');guestBody.className='stats-body';
 const guestDetails=element('button','Consultar ventas por fecha ›');guestDetails.type='button';guestDetails.className='full';guestDetails.onclick=()=>{if(unlocked&&readOnly){page('sales');render();}};
 guestFilter.append(guestLabel,guestPeriod);
-guestResults.append(guestTitle,guestIntro,guestRecent,guestSummary,guestFilter,guestBody,guestDetails);$('catalog').append(guestResults);
+guestResults.append(guestTitle,guestIntro,guestRecent,guestInsight,guestSummary,guestFilter,guestBody,guestDetails);$('catalog').append(guestResults);
 const guestNav=document.querySelector('.nav [data-page="catalog"]'),guestNavIcon=guestNav?.querySelector('b'),personalNavIcon=guestNavIcon?.innerHTML;
 const guestNavText=guestNav?.lastChild;
 const salesNav=document.querySelector('.nav [data-page="sales"]'),salesNavText=salesNav?.lastChild,personalSalesText=salesNavText?.nodeValue;
@@ -784,13 +829,13 @@ function paintGuestResults(){
  if(guestNavText?.nodeType===3)guestNavText.nodeValue=readOnly?'Resultados':'Registrar';
  if(guestNavIcon)guestNavIcon.innerHTML=readOnly?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l4-4 3 2 5-6"/></svg>':personalNavIcon;
  if(salesNavText?.nodeType===3)salesNavText.nodeValue=readOnly?'Ventas':personalSalesText;
- guestSummary.replaceChildren();guestBody.replaceChildren();guestRecent.replaceChildren();
+ guestSummary.replaceChildren();guestBody.replaceChildren();guestRecent.replaceChildren();guestInsight.replaceChildren();
  if(!readOnly||!unlocked)return;
  guestPeriod.value=periodSelect.value;
- guestRecent.hidden=!meta.base;if(meta.base)paintGuestRecent();
+ guestRecent.hidden=guestInsight.hidden=!meta.base;if(meta.base)paintGuestRecent();
  if(!meta.base){guestSummary.append(element('p','Consultando resultados en la nube…'));guestFilter.hidden=true;guestDetails.hidden=true;return;}
  guestFilter.hidden=false;guestDetails.hidden=false;
- const s=statsFor(records);
+ const s=statsFor(records);paintGuestInsight(s);
  for(const [v,label] of [[s.today,'Unidades hoy'],[s.yesterday,'Unidades ayer'],[s.month,'Unidades este mes']]){
   const tile=element('div');tile.className='guest-metric';tile.append(element('small',label),element('strong',String(v)));guestSummary.append(tile);
  }
@@ -805,7 +850,16 @@ storeStyle.textContent+=`
  .sicorp-readonly .nav [data-page="history"]{display:none!important}
  #sicorp-guest-results{display:grid;gap:14px}
  #sicorp-guest-results h2{margin:0;font-size:clamp(24px,5vw,32px);letter-spacing:-.5px}
- #sicorp-guest-recent[hidden]{display:none!important}
+ #sicorp-guest-recent[hidden],#sicorp-guest-insight[hidden]{display:none!important}
+ #sicorp-guest-insight{border-inline-start:4px solid var(--accent)}
+ #sicorp-guest-insight[data-tone="positive"]{border-inline-start-color:#40866b}
+ #sicorp-guest-insight[data-tone="attention"]{border-inline-start-color:#b58a43}
+ #sicorp-guest-insight .insight-kicker{margin:0 0 6px;font-size:10px;letter-spacing:1.15px;font-weight:800;color:var(--muted)}
+ #sicorp-guest-insight h3{font-size:19px;line-height:1.3;margin:0 0 8px}
+ #sicorp-guest-insight p:not(.insight-kicker){font-size:13px;line-height:1.5;margin:8px 0}
+ #sicorp-guest-insight .insight-recent{font-variant-numeric:tabular-nums;font-weight:650}
+ #sicorp-guest-insight .insight-question{background:var(--soft);padding:10px;border-radius:10px}
+ #sicorp-guest-insight .stats-note{font-size:11px!important}
  #sicorp-guest-recent .recent-sale{display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--line);align-items:start}
  #sicorp-guest-recent .recent-time strong{font-size:19px;font-variant-numeric:tabular-nums}
  #sicorp-guest-recent .recent-time small,#sicorp-guest-recent .recent-detail small{display:block;font-size:12px;color:var(--muted);margin-top:3px}
